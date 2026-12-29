@@ -73,6 +73,8 @@ main:focus { outline: 0; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } }
 .toast { position: fixed; z-index: 80; left: 50%; bottom: 40px; transform: translateX(-50%); max-width: min(92vw, 520px); padding: 10px var(--s-4); background: var(--text); color: var(--bg-0); border-radius: var(--r-md); box-shadow: var(--e-3); font-weight: 520; animation: rise 0.22s var(--ease); }
 .toast.bad { background: var(--bad); color: var(--bg-0); }
+.updating { position: fixed; inset: 0; z-index: 95; display: grid; place-content: center; justify-items: center; gap: var(--s-3); background: var(--bg-0); animation: fade 0.18s; }
+.updating p { display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); }
 
 /* ---------- Parts ---------- */
 .spin { display: inline-block; width: 1em; height: 1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn 0.7s linear infinite; flex: none; }

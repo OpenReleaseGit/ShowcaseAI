@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds dist/ShowcaseAI.exe (Windows x64) from Linux, macOS or Windows (Git Bash).
+# Builds dist/ShowcaseAI (Windows x64), the folder the installer puts in place, from Linux, macOS or Windows (Git Bash).
+# desktop/setup/setup.iss makes the installer of it, on Windows.
 set -eu
 export ONNXRUNTIME_NODE_INSTALL=skip
 cd "$(dirname "$0")"
@@ -37,6 +38,15 @@ done
 # The helper that gives desktop programs a desktop of their own. .NET builds it on any system.
 dotnet build helper -c Release --nologo -v quiet
 cp helper/bin/stage.exe runtime/stage.exe
-go run pack.go
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o ../dist/ShowcaseAI.exe .
-echo "Built dist/ShowcaseAI.exe"
+VERSION=$(node -p "require('../package.json').version")
+(cd winres && go run github.com/tc-hib/go-winres@v0.3.3 make --in winres.json --arch amd64 --out ../rsrc --file-version "$VERSION.0" --product-version "$VERSION.0")
+OUT=../dist/ShowcaseAI
+rm -rf "$OUT" && mkdir -p "$OUT/app/web"
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o "$OUT/ShowcaseAI.exe" .
+cp -r ../server ../shared ../notices ../package.json runtime stage/node_modules "$OUT/app/"
+cp -r ../web/dist "$OUT/app/web/dist"
+find "$OUT" -name '*.map' -type f -delete
+# The voice engine brings itself for every system. Only one of them runs here.
+find "$OUT/app/node_modules/onnxruntime-node/bin" -type f ! -path '*/win32/x64/*' -delete
+find "$OUT" -type d -empty -delete
+echo "Built dist/ShowcaseAI"
