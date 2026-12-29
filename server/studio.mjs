@@ -11,7 +11,7 @@ import { Camera } from './camera.mjs';
 import * as director from './director.mjs';
 import { ingest, links } from './docs.mjs';
 import { pictures } from './files.mjs';
-import { find, linesOf, sameScreen, wordsOf } from './recorder.mjs';
+import { find, linesOf, pause, sameScreen, wordsOf } from './recorder.mjs';
 import { render } from './render.mjs';
 import * as library from './library.mjs';
 import { digest, fetchCode, guessRun, printOf } from './source.mjs';
@@ -137,7 +137,7 @@ async function open(p, signal) {
     const inside = async () => { if (code) { const e = await s.vm.do('env', { env: r.env }, { signal }); return { command: r.start, cwd: s.vm.path(e.cwd, r.cwd), env: e.env, clean: true, wait: 240e3 }; } note(p, 'Copying the program into the virtual machine'); const g = await s.vm.do('program', { chromium: isChromium(s.vm.host) }, { signal }); return { path: g.path, args: s.vm.args, host: s.vm.host, profile: g.profile, env: g.env }; };
     try { s.camera = await stage.start(s.vm ? await inside() : code ? { command: r.start, cwd: join(root, 'code', r.cwd || ''), env: roomEnv(root, r.env), clean: true, wait: 240e3 } : { path: p.source.value, profile: p.brief.own ? '' : join(root, 'profile') }, { signal, typing }); } catch (e) { await stage.close(); throw e; }
     // The screen in the virtual machine is nobody's, so it can be used without asking.
-    if (s.camera.blank && (p.front || s.vm)) await s.camera.front(true); if (s.vm && s.camera.isFront && (await stage.ask('state')).blank) throw new Error("This program shows nothing in a virtual machine, most likely because it needs the computer's own graphics card. Switch the virtual machine off for it and try again.");
+    if (s.camera.blank && (p.front || s.vm)) await s.camera.front(true); let blank = !!s.vm && s.camera.isFront; for (let i = 0; i < 16 && blank; i++) { await pause(300); blank = (await stage.ask('state')).blank; } if (blank) throw new Error("This program shows nothing in a virtual machine, most likely because it needs the computer's own graphics card. Switch the virtual machine off for it and try again.");
   } else { say(p, s.vm ? 'Opening it in the virtual machine' : 'Opening it on a hidden screen'); s.camera = await Camera.open(url, { signal, view, typing, vm: s.vm }); }
   s.camera.onLive = show; if (s.camera.last) show(s.camera.last); return s.camera;
 }
