@@ -74,7 +74,7 @@ export function FormatPanel({ b, put, filmed }) {
       <Row label="Frame rate"><Seg label="Frame rate" value={String(b.fps)} onChange={(v) => put({ fps: +v })} options={RATES.map((r) => [String(r), `${r} fps`])} /></Row>
       <Range label="Length" value={Math.min(b.length, LENGTH.max)} onChange={(v) => put({ length: v })} min={LENGTH.min} max={Math.max(most, 60)} step={5} marks={lengthOf} />
       {over && <Notice kind="warn">{pre.name} takes videos up to {lengthOf(most)}. This one is planned for {lengthOf(b.length)}.</Notice>}
-      {filmed && <Notice kind="info">The app was filmed for another shape. It still fits, with more backdrop around it. Film again from the Brief tab to fill this shape.</Notice>}
+      {filmed && <Notice kind="info">The app was filmed for another shape. It still fits, with more backdrop around it. Record the scenes again to fill this shape.</Notice>}
     </Group>
   </>;
 }
@@ -84,9 +84,9 @@ const LEVEL = (v) => (v < 20 ? 'Subtle' : v < 60 ? 'Balanced' : v < 85 ? 'Strong
 export function CameraPanel({ b, put, adv }) {
   return <Group title="Camera" note="How the picture moves while the app is used">
     {adv !== 'only' && <>
-      <Switch on={b.zoom} onChange={(v) => put({ zoom: v })} note="Moves in on what is clicked and typed, and back out for the result">Automatic zoom</Switch>
+      <Switch on={b.zoom} onChange={(v) => put({ zoom: v })} note="Goes close for pop-ups, typing, results and what is being talked about. Otherwise the whole window stays in view.">Automatic zoom</Switch>
       <Range label="Zoom intensity" value={b.intensity} onChange={(v) => put({ intensity: v })} step={5} disabled={!b.zoom} marks={LEVEL} />
-      <Switch on={b.follow} onChange={(v) => put({ follow: v })} disabled={!b.zoom} note="Glides after the pointer while the picture is zoomed in">Follow the pointer</Switch>
+      <Switch on={b.follow} onChange={(v) => put({ follow: v })} disabled={!b.zoom} note="Only while something is dragged across a close-up">Keep dragged things in view</Switch>
     </>}
     {adv !== 'hide' && <Row label="Scene transitions" note="Auto picks one to suit each cut"><Select aria-label="Scene transitions" value={b.transition} onChange={(v) => put({ transition: v })} options={Object.entries(TRANSITIONS)} /></Row>}
   </Group>;
