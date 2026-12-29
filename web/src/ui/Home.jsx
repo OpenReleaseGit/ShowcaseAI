@@ -4,6 +4,7 @@ import { AppWindow, ArrowRight, Film as FilmIcon, FolderOpen, FolderUp, Github, 
 import { PRESETS, STAGES } from '../../../shared/options.js';
 import { ago, call, canThink, clock, go, openFilm, refresh, set, toast, upload, useStore } from '../lib/api.js';
 import { Btn, Chip, IconBtn, Mark, Notice, Spinner, Switch } from './kit.jsx';
+import { VmSwitch } from './Vm.jsx';
 import { Theme } from './Workspace.jsx';
 
 const FOUND = { repo: [Github, 'Repo'], folder: [FolderOpen, 'Project folder'], url: [Globe, 'Web app'], program: [AppWindow, 'Windows program'] };
@@ -18,10 +19,10 @@ export default function Home() {
         {projects.length ? <ul>{projects.map((p) => <Row key={p.id} p={p} />)}</ul> : <p className="dim none">Videos are kept here with their footage and script, so you can pick any of them up again.</p>}</section></div></main></div>;
 }
 function Open() {
-  const [text, setText] = useState(''), [src, setSrc] = useState(null), [busy, setBusy] = useState(''), [err, setErr] = useState(''), [name, setName] = useState(''), field = useRef(null), zip = useRef(null), thinks = canThink(useStore((s) => s.account)), desk = useStore((s) => s.desk), [over, setOver] = useState(false), [first, setFirst] = useState(false);
+  const [text, setText] = useState(''), [src, setSrc] = useState(null), [busy, setBusy] = useState(''), [err, setErr] = useState(''), [name, setName] = useState(''), field = useRef(null), zip = useRef(null), thinks = canThink(useStore((s) => s.account)), desk = useStore((s) => s.desk), [over, setOver] = useState(false), [first, setFirst] = useState(false), [vm, setVm] = useState(false);
   useEffect(() => { setSrc(null); setErr(''); if (text.trim().length < 4) return; let on = true; const t = setTimeout(() => call('/api/source', 'POST', { text }).then((r) => on && setSrc(r), (e) => on && setErr(e.message)), 250); return () => { on = false; clearTimeout(t); }; }, [text]);
   // An app is added once. It is indexed right away, and opened as it is when it is there already.
-  const start = async (value = text, as = name) => { setBusy('start'); const a = await go(() => call('/api/apps', 'POST', { source: value, index: thinks, ...(as ? { name: as } : {}), ...(first ? { brief: { setup: true } } : {}) })); setBusy(''); if (a) { if (a.known) toast(`${a.name} is in the library already`); openFilm(a.id); } };
+  const start = async (value = text, as = name) => { setBusy('start'); const a = await go(() => call('/api/apps', 'POST', { source: value, index: thinks, ...(as ? { name: as } : {}), brief: { ...(first ? { setup: true } : {}), ...(vm ? { vm: true } : {}) } })); setBusy(''); if (a) { if (a.known) toast(`${a.name} is in the library already`); openFilm(a.id); } };
   const pick = async (what) => { setBusy(what); const r = await go(() => call(`/api/${what}`, 'POST', {})); setBusy(''); if (r?.path) { setName(''); setText(r.path); } }, take = async (f) => { if (!f) return; setBusy('zip'); const r = await go(() => upload(`/api/upload?name=${encodeURIComponent(f.name)}`, f)); setBusy(''); if (r?.path) { setName(r.name); setText(r.path); } };
   const [Icon, kind] = FOUND[src?.kind] || [];
   return <section className="open" aria-label="Add an app"><h2>Add an app</h2>
@@ -31,7 +32,7 @@ function Open() {
         <Btn kind="pri" type="submit" busy={busy === 'start'} disabled={!src}>Add app<ArrowRight size={14} /></Btn></div>
       <p id="found" className={`found ${err ? 'err' : ''}`} aria-live="polite">{busy === 'zip' ? <><Spinner label="Unpacking" />Unpacking</> : err || (src ? <><Icon size={14} aria-hidden="true" /><b>{name || src.name}</b>{kind}{src.kind === 'program' && !desk && ', which needs the Windows version of ShowcaseAI'}</> : 'Paste it, or browse for it.')}</p>
       <div className="acts"><Btn size="sm" busy={busy === 'program'} onClick={() => pick('program')}><AppWindow size={13} />Browse for a program</Btn><Btn size="sm" busy={busy === 'folder'} onClick={() => pick('folder')}><FolderOpen size={13} />Browse for a folder</Btn><Btn size="sm" busy={busy === 'zip'} onClick={() => zip.current.click()}><FolderUp size={13} />Open a .zip</Btn><input ref={zip} type="file" accept=".zip,application/zip" hidden tabIndex={-1} onChange={(e) => { take(e.target.files[0]); e.target.value = ''; }} /></div>
-      <Switch on={first} onChange={setFirst} note="The app opens for you before it is indexed. What you type into password fields is never saved.">Let me sign in first</Switch></form>
+      <Switch on={first} onChange={setFirst} note="The app opens for you before it is indexed. What you type into password fields is never saved.">Let me sign in first</Switch><VmSwitch on={vm} onChange={setVm} /></form>
     {desk && <Programs start={(x) => start(x.path, x.name)} busy={!!busy} />}</section>;
 }
 // The programs in the Start menu.

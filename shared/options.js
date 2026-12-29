@@ -110,6 +110,7 @@ export const DEFAULTS = {
   viewport: 'auto',
   ask: true, // stop for a yes at every step a person would want to look at: the commands, the storyboard, the cut
   own: false, // use the person's own profile of a program instead of a fresh one
+  vm: false, // run the app in a virtual machine instead of on this Windows
   remap: false, // explore the app again even when it is known
   setup: false, // let the person use the app first, to sign in or enter keys
 };
@@ -140,7 +141,7 @@ export function cleanBrief(b = {}) {
   if (Number.isFinite(+b.intensity) && b.intensity !== '' && b.intensity != null) out.intensity = Math.round(Math.min(100, Math.max(0, +b.intensity)));
   for (const k of ['bgColor', 'bgColor2', 'fxColor']) if (HEX.test(b[k] || '')) out[k] = b[k].toLowerCase();
   if (FILE.test(b.bgImage || '')) out.bgImage = b.bgImage;
-  for (const k of ['captions', 'clicks', 'ask', 'follow', 'zoom', 'halo', 'clickFx', 'keyFx', 'keySound', 'setup', 'own', 'remap']) if (typeof b[k] === 'boolean') out[k] = b[k];
+  for (const k of ['captions', 'clicks', 'ask', 'follow', 'zoom', 'halo', 'clickFx', 'keyFx', 'keySound', 'setup', 'own', 'vm', 'remap']) if (typeof b[k] === 'boolean') out[k] = b[k];
   return out;
 }
 

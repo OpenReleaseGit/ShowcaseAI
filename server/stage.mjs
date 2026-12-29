@@ -10,16 +10,16 @@ import { Recorder, VIEW, box, pause } from './recorder.mjs';
 import { SECRET } from './source.mjs';
 import { freePort } from './workspace.mjs';
 
-const HELPER = process.env.SHOWCASE_STAGE || [new URL('../runtime/stage.exe', import.meta.url), new URL('../desktop/helper/bin/stage.exe', import.meta.url)].map((u) => fileURLToPath(u)).find(existsSync);
+export const HELPER = process.env.SHOWCASE_STAGE || [new URL('../runtime/stage.exe', import.meta.url), new URL('../desktop/helper/bin/stage.exe', import.meta.url)].map((u) => fileURLToPath(u)).find(existsSync);
 export const canStage = () => !!HELPER && (process.platform === 'win32' || !!process.env.SHOWCASE_STAGE);
 const NONE = 'Desktop programs run on a hidden Windows desktop, so they need the Windows version of ShowcaseAI.';
 
 // The desktop itself: one line out, one line back.
 export class Stage {
-  static async open({ signal, view = VIEW, say = () => {} } = {}) {
+  static async open({ signal, view = VIEW, say = () => {}, vm = null } = {}) {
     if (!canStage()) throw new Error(NONE);
-    const s = new Stage(); s.asked = new Map(); s.n = 0; s.tail = ''; s.say = say; s.onFrame = null;
-    s.child = /\.mjs$/.test(HELPER) ? spawn(process.execPath, [HELPER], { stdio: ['pipe', 'pipe', 'inherit'] }) : spawn(HELPER, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const s = new Stage(); s.asked = new Map(); s.n = 0; s.tail = ''; s.say = say; s.onFrame = null; s.vm = vm;
+    s.child = vm ? await vm.helper() : /\.mjs$/.test(HELPER) ? spawn(process.execPath, [HELPER], { stdio: ['pipe', 'pipe', 'inherit'] }) : spawn(HELPER, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     s.child.stdin.on('error', () => {}); const ready = new Promise((ok, no) => { s.ready = ok; s.failed = no; });
     s.child.on('error', (e) => s.end(e.message)); s.child.on('exit', (c) => s.end(`The hidden desktop closed (${c}).`));
     createInterface({ input: s.child.stdout, crlfDelay: Infinity }).on('line', (l) => { let m; try { m = JSON.parse(l); } catch { return; } s.hear(m); });
@@ -27,7 +27,7 @@ export class Stage {
     signal?.addEventListener('abort', () => s.close(), { once: true }); s.size = (await s.ask('canvas', { w: view[0], h: view[1] })).size; return s;
   }
   hear(m) {
-    if (m.ev === 'frame') return this.onFrame?.(Buffer.from(m.jpg, 'base64'), m.at);
+    if (m.ev === 'frame') return this.onFrame?.(Buffer.from(m.jpg, 'base64'), m.at + (this.vm?.skew || 0));
     if (m.ev === 'out') { this.tail = `${this.tail}${m.text}\n`.slice(-6000); return this.say(m.text); }
     if (m.ev === 'ready') return this.ready(m); if (m.ev === 'left') { this.left = true; return; } if (m.ev === 'gone') return this.end(m.why);
     const q = this.asked.get(m.id); if (!q) return; this.asked.delete(m.id); clearTimeout(q.t); if (m.error) q.no(new Error(m.error)); else q.ok(m);
@@ -38,15 +38,15 @@ export class Stage {
 
   // Starts the app and resolves with the camera that suits it. Many programs are a web page in a window of its own
   // (Electron, WebView2, Chromium). Those are filmed from the inside, which is sharper and lets every control be read.
-  async start({ path = '', args = '', command = '', cwd = '', env = {}, clean = false, wait = 90e3, profile = '' }, { signal, typing } = {}) {
-    const port = await freePort(), web = path ? isChromium(path) : false, inner = `--remote-debugging-port=${port} --remote-allow-origins=* --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion`;
+  async start({ path = '', args = '', command = '', cwd = '', env = {}, clean = false, wait = 90e3, profile = '', host = path }, { signal, typing } = {}) {
+    const port = await freePort(), web = path ? isChromium(host) : false, inner = `--remote-debugging-port=${port} --remote-allow-origins=* --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion`;
     if (command) command = command.replace(/\{port\}/g, String(port));
     await this.ask('open', { path, command, cwd, clean, args: [args, web && inner, web && profile && `--user-data-dir="${profile}"`].filter(Boolean).join(' '), env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: inner, SHOWCASE_DEBUG_PORT: String(port) } });
-    let page = 0;
+    const here = this.vm ? await this.vm.tunnel(port) : port; let page = 0;
     for (const end = Date.now() + wait, t0 = Date.now(); ; await pause(350)) {
-      signal?.throwIfAborted(); const s = await this.ask('state'), tab = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(900) }).then((r) => r.json()).then((l) => l.some((x) => x.type === 'page' && !/^(devtools|about):/.test(x.url)), () => false);
+      signal?.throwIfAborted(); const s = await this.ask('state'), tab = await fetch(`http://127.0.0.1:${here}/json/list`, { signal: AbortSignal.timeout(900) }).then((r) => r.json()).then((l) => l.some((x) => x.type === 'page' && !/^(devtools|about):/.test(x.url)), () => false);
       // A page answers a moment before its window is there, and a splash screen is not the app yet.
-      if (tab) page ||= Date.now(); if (page && s.windows && Date.now() - page > 1500) { await pause(1200); const cam = await Camera.attach(port, { signal, typing }).catch((e) => { this.say(`page: ${e.message}`); return null; }); if (cam) { cam.stage = this; const close = cam.close.bind(cam); cam.close = async () => { await close(); await this.close(); }; return cam; } page = Infinity; }
+      if (tab) page ||= Date.now(); if (page && s.windows && Date.now() - page > 1500) { await pause(1200); const cam = await Camera.attach(here, { signal, typing, vm: this.vm }).catch((e) => { this.say(`page: ${e.message}`); return null; }); if (cam) { cam.stage = this; const close = cam.close.bind(cam); cam.close = async () => { await close(); await this.close(); }; return cam; } page = Infinity; }
       if (s.windows && !tab && Date.now() - t0 > (web || command ? 9000 : 2500) && s.quiet > 700) return Desk.on(this, { signal, typing });
       if (page === Infinity && s.windows) return Desk.on(this, { signal, typing });
       if (!s.running && !s.windows && Date.now() - t0 > 6000) throw Object.assign(new Error(s.code ? `The program closed right after it started (${s.code}).` : 'The program started and closed without opening a window. If it is already open on your screen, close it there first.'), { tail: this.tail });

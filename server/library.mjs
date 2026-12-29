@@ -13,7 +13,7 @@ export const all = () => Projects.list().filter((p) => p.kind === 'app');
 export const films = (app) => Projects.list().filter((p) => p.kind !== 'app' && keyOf(p.source) === app.key);
 export const find = (source) => { const key = keyOf(source); return all().find((a) => a.key === key) || null; };
 // What a person said about an app counts for every video of it.
-const ABOUT = ['context', 'docs', 'signin', 'setup', 'own', 'audience'], about = (b = {}) => Object.fromEntries(ABOUT.filter((k) => b[k]).map((k) => [k, b[k]]));
+const ABOUT = ['context', 'docs', 'signin', 'setup', 'own', 'vm', 'audience'], about = (b = {}) => Object.fromEntries(ABOUT.filter((k) => b[k]).map((k) => [k, b[k]]));
 export function ensure(source, brief) {
   const was = find(source); if (was) return was;
   const app = Projects.create({ kind: 'app', key: keyOf(source), source, brief: about(brief) }); app.state = 'draft'; const old = join(STATE, 'atlas', app.key), a = revive(load(join(old, 'atlas.json')));

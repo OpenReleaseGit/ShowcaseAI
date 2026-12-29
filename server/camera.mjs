@@ -13,8 +13,9 @@ export const SCALE = 2;
 const EYES = readFileSync(fileURLToPath(new URL('./eyes.js', import.meta.url)), 'utf8');
 
 const LINUX = ['/opt/pw-browsers/chromium', '/usr/bin/google-chrome', '/usr/bin/microsoft-edge', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
+const LOOKS = ['--force-color-profile=srgb', '--no-first-run', '--no-default-browser-check', '--disable-features=Translate,msEdgeSidebarV2', '--font-render-hinting=none'];
 export async function openBrowser(profile, args = []) {
-  const base = { headless: true, viewport: null, args: ['--force-color-profile=srgb', '--no-first-run', '--no-default-browser-check', '--disable-features=Translate,msEdgeSidebarV2', '--font-render-hinting=none', ...args], ignoreDefaultArgs: ['--mute-audio'], acceptDownloads: false, locale: 'en-US' };
+  const base = { headless: true, viewport: null, args: [...LOOKS, ...args], ignoreDefaultArgs: ['--mute-audio'], acceptDownloads: false, locale: 'en-US' };
   const own = process.env.SHOWCASE_BROWSER || (process.platform === 'linux' && LINUX.find(existsSync)), tries = own ? [{ executablePath: own }] : [{ channel: 'msedge' }, { channel: 'chrome' }];
   let why; for (const t of tries) try { return await chromium.launchPersistentContext(profile, { ...base, ...t }); } catch (e) { why = e; }
   throw new Error(/not found|doesn't exist|ENOENT/i.test(why.message) ? 'ShowcaseAI needs Microsoft Edge or Google Chrome on this computer.' : `The hidden browser could not start: ${why.message.split('\n')[0]}`);
@@ -23,9 +24,10 @@ export async function openBrowser(profile, args = []) {
 
 export class Camera extends Recorder {
   // view: the size of the window the app is shown in. typing: how long a keystroke takes, as a share of the natural time.
-  static async open(url, { signal, view = VIEW, typing = 1 } = {}) {
-    const c = new Camera({ signal, view, typing }); c.profile = mkdtempSync(join(tmpdir(), 'showcase-')); c.home = new URL(url);
-    c.ctx = await openBrowser(c.profile, [`--force-device-scale-factor=${SCALE}`, `--window-size=${c.view}`, '--hide-scrollbars', '--mute-audio']);
+  static async open(url, { signal, view = VIEW, typing = 1, vm = null } = {}) {
+    const c = new Camera({ signal, view, typing }); c.vm = vm; c.home = new URL(url); const args = [`--force-device-scale-factor=${SCALE}`, `--window-size=${c.view}`, '--hide-scrollbars', '--mute-audio'];
+    // In a virtual machine the browser runs in there too, and only its pictures come out.
+    if (vm) { c.browser = await chromium.connectOverCDP(await vm.browser([...LOOKS, ...args])); c.ctx = c.browser.contexts()[0]; } else { c.profile = mkdtempSync(join(tmpdir(), 'showcase-')); c.ctx = await openBrowser(c.profile, args); }
     try {
       await c.bind(); await c.film(c.ctx.pages()[0] || (await c.ctx.newPage()));
       const { windowId } = await c.cdp.send('Browser.getWindowForTarget');
@@ -37,8 +39,8 @@ export class Camera extends Recorder {
     } catch (e) { await c.close(); throw e; }
   }
   // An app that is a page inside a program of its own, such as one made with Electron or WebView2, and already runs.
-  static async attach(port, { signal, typing = 1 } = {}) {
-    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`), ctx = browser.contexts()[0], c = new Camera({ signal, typing }); c.ctx = ctx; c.browser = browser; c.guest = true;
+  static async attach(port, { signal, typing = 1, vm = null } = {}) {
+    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`), ctx = browser.contexts()[0], c = new Camera({ signal, typing }); c.ctx = ctx; c.browser = browser; c.guest = true; c.vm = vm;
     try {
       const real = (p) => !/^(devtools|chrome-extension|about):/.test(p.url()); let page; for (let i = 0; i < 40 && !page; i++) { page = ctx.pages().filter(real).at(-1); if (!page) await pause(250); } if (!page) throw new Error('The program has no window with a page in it.');
       // The biggest window is the app. A splash screen is small and soon gone.
@@ -56,7 +58,7 @@ export class Camera extends Recorder {
     this.page = page; this.busy = new Set(); this.cdp = await this.ctx.newCDPSession(page); const slow = (r) => /^(xhr|fetch|document|script)$/.test(r.resourceType());
     page.on('request', (r) => { if (slow(r)) this.busy.add(r); }); for (const e of ['requestfinished', 'requestfailed']) page.on(e, (r) => this.busy.delete(r));
     page.on('pageerror', (e) => this.errors.push(String(e.message).slice(0, 200))); page.on('dialog', (d) => d.accept().catch(() => {}));
-    this.cdp.on('Page.screencastFrame', (f) => { this.cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {}); this.frame(Buffer.from(f.data, 'base64'), f.metadata.timestamp * 1000); });
+    this.cdp.on('Page.screencastFrame', (f) => { this.cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {}); this.frame(Buffer.from(f.data, 'base64'), f.metadata.timestamp * 1000 + (this.vm?.skew || 0)); });
   }
   async roll() {
     await this.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: this.view[0] * SCALE, maxHeight: this.view[1] * SCALE, everyNthFrame: 1 });
@@ -64,7 +66,7 @@ export class Camera extends Recorder {
   }
   stays(url) { try { const u = new URL(url); return u.protocol === 'about:' || u.protocol === 'blob:' || (this.guest && u.protocol === this.home.protocol && !/^https?:$/.test(u.protocol)) || u.host === this.home.host || (/^(localhost|127\.0\.0\.1)$/.test(u.hostname) && /^(localhost|127\.0\.0\.1)$/.test(this.home.hostname)) || (this.home.hostname.includes('.') && u.hostname.split('.').slice(-2).join('.') === this.home.hostname.split('.').slice(-2).join('.')); } catch { return false; } }
   get gone() { return this.page.isClosed(); }
-  async close() { if (this.guest) await this.browser?.close().catch(() => {}); else await this.ctx?.close().catch(() => {}); if (this.profile) try { rmSync(this.profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 }); } catch {} }
+  async close() { if (this.browser) await this.browser.close().catch(() => {}); else await this.ctx?.close().catch(() => {}); if (this.profile) try { rmSync(this.profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 }); } catch {} }
 
   // ---------- Looking ----------
   eval(fn, arg) { return this.page.evaluate(fn, arg); }

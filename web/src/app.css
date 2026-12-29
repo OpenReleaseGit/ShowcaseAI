@@ -134,6 +134,7 @@ main:focus { outline: 0; }
 .switch[aria-checked='true'] i { background: var(--accent); border-color: var(--accent); }
 .switch[aria-checked='true'] i::after { transform: translateX(14px); background: var(--on-accent); }
 .switch:disabled { opacity: 0.5; }
+.vm { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); } .vm .notice { width: 100%; } .vm .switch:disabled { opacity: 1; } .vm .switch:disabled b, .vm .switch:disabled i { opacity: 0.5; }
 .range { display: flex; flex-direction: column; gap: 2px; }
 .range label { display: flex; justify-content: space-between; gap: var(--s-3); font-size: var(--t-sm); font-weight: 580; }
 .range output { color: var(--text-2); font-weight: 500; font-variant-numeric: tabular-nums; }
