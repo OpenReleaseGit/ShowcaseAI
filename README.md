@@ -1,14 +1,14 @@
 <div align="center">
 
-<a href="https://github.com/zodyking/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/hero.webp" alt="ShowcaseAI: give it a repo, get a finished demo film. A lens opens onto an app being filmed." width="100%"></a>
+<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/hero.webp" alt="ShowcaseAI: give it a repo, get a finished demo film. A lens opens onto an app being filmed." width="100%"></a>
 
 ### You built the app. Let it show itself.
 
 ShowcaseAI runs it, films it, writes the script, reads it out and cuts the film, all in one free Windows app.
 
-<a href="https://github.com/zodyking/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/download.webp" width="445" alt="Download for Windows"></a>
+<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/download.webp" width="445" alt="Download for Windows"></a>
 
-<sub>Windows 10 and 11 · Nothing to install · <a href="https://github.com/zodyking/ShowcaseAI/releases/latest">Latest release</a></sub>
+<sub>Windows 10 and 11 · Nothing to install · <a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest">Latest release</a></sub>
 
 </div>
 
@@ -126,11 +126,11 @@ The download is for Windows. On other systems you can run it from source, below.
 
 <div align="center">
 
-<a href="https://github.com/zodyking/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/end.webp" alt="Your app is ready to film." width="100%"></a>
+<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/end.webp" alt="Your app is ready to film." width="100%"></a>
 
 <br><br>
 
-<a href="https://github.com/zodyking/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/download.webp" width="445" alt="Download for Windows"></a>
+<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/download.webp" width="445" alt="Download for Windows"></a>
 
 </div>
 
