@@ -121,7 +121,10 @@ func (u *updater) answer(line string, reply io.Writer) {
 func closeWindow(window uintptr) {
 	const wmClose = 0x10
 	windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW").Call(window, wmClose, 0, 0)
-	time.Sleep(12 * time.Second)
+	time.Sleep(4 * time.Second)
+	b := make([]byte, 1<<20)
+	os.WriteFile(filepath.Join(stateDir(), "hung.txt"), b[:runtime.Stack(b, true)], 0600) // temporary
+	time.Sleep(8 * time.Second)
 	os.Exit(0)
 }
 
