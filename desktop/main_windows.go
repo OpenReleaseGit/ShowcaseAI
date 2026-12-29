@@ -1,11 +1,10 @@
-// The ShowcaseAI window: unpacks the app that travels inside the exe, starts its local service and shows it in a
-// native WebView2 window. Closing the window ends everything it started.
+// The ShowcaseAI window: starts the app's local service, which is installed next to it, and shows it in a native WebView2
+// window. Closing the window ends everything it started.
 package main
 
 import (
 	"bufio"
 	"crypto/rand"
-	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -20,12 +19,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-//go:embed payload.zip
-var payload []byte
-
 const name = "ShowcaseAI"
 
-// What belongs to this PC: the unpacked app, the window's profile, the sealed key and the log.
+// What belongs to this PC: the window's profile, the sealed key and the log.
 func stateDir() string {
 	base := os.Getenv("LOCALAPPDATA")
 	if base == "" {
@@ -127,10 +123,16 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	app, e := unpack(data, payload)
+	exe, e := os.Executable()
 	if e != nil {
 		return e
 	}
+	app := filepath.Join(filepath.Dir(exe), "app")
+	if notThere(filepath.Join(app, "server", "index.mjs")) {
+		return fmt.Errorf("Part of ShowcaseAI is missing. Install it again from github.com/OpenReleaseGit/ShowcaseAI. Your projects are not affected.")
+	}
+	go tidy(data)
+	up := &updater{exe: exe, data: data, scope: installed(exe)}
 	logFile := filepath.Join(data, "app.log")
 	log, _ := os.Create(logFile)
 	defer log.Close()
@@ -138,6 +140,7 @@ func run() error {
 	cmd.Dir = app
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Env = append(os.Environ(), "SHOWCASE_DESKTOP=1", "SHOWCASE_HOME="+filmsDir(), "SHOWCASE_STATE="+data, "SHOWCASE_KEY="+key, "NODE_OPTIONS=", "NODE_PATH=")
+	cmd.Env = append(cmd.Env, up.env(os.Args[1:])...)
 	cmd.Stderr = log
 	stdin, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
@@ -161,6 +164,8 @@ func run() error {
 		for s.Scan() {
 			if u, ok := strings.CutPrefix(s.Text(), "SHOWCASE_URL "); ok {
 				ready <- u
+			} else if strings.HasPrefix(s.Text(), "SHOWCASE_UPDATE ") {
+				go up.answer(s.Text(), stdin)
 			} else {
 				fmt.Fprintln(log, s.Text())
 			}
@@ -184,12 +189,17 @@ func run() error {
 	w.SetSize(1024, 680, web.HintMin)
 	dark := int32(1)
 	windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute").Call(uintptr(w.Window()), 20, uintptr(unsafe.Pointer(&dark)), 4)
+	up.opened(uintptr(w.Window()), func() { w.Dispatch(w.Terminate) })
 	w.Navigate(url)
 	w.Run()
 	return nil
 }
 
 func main() {
+	if len(os.Args) == 5 && os.Args[1] == "--after-update" {
+		afterUpdate(os.Args[2], os.Args[3], os.Args[4])
+		return
+	}
 	if !alone() {
 		return
 	}

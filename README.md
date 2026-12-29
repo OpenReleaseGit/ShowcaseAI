@@ -1,14 +1,14 @@
 <div align="center">
 
-<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/hero.webp" alt="ShowcaseAI: point it at an app, get a finished demo film. The editor with a film on its timeline." width="100%"></a>
+<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI-Setup.exe"><img src="docs/promo/hero.webp" alt="ShowcaseAI: point it at an app, get a finished demo film. The editor with a film on its timeline." width="100%"></a>
 
 ### You built the app. Let it show itself.
 
 ShowcaseAI learns your app, films it, writes the script, reads it out and cuts the film. Web apps and Windows programs, in one free app.
 
-<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/download.webp" width="445" alt="Download for Windows"></a>
+<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI-Setup.exe"><img src="docs/promo/download.webp" width="445" alt="Download for Windows"></a>
 
-<sub>Windows 10 and 11 · Nothing to install · <a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest">Latest release</a></sub>
+<sub>Windows 10 and 11 · Updates itself · <a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest">Latest release</a></sub>
 
 </div>
 
@@ -87,7 +87,7 @@ The app is free. You pay only for the AI you use, through your ChatGPT plan or y
 
 ## Your work stays yours
 
-- **No ShowcaseAI account.** Download it, open it, start.
+- **No ShowcaseAI account.** Install it, open it, start.
 - **Stored on your PC.** Films and projects are in `Documents\ShowcaseAI`.
 - **You choose what AI sees.** The AI service you connect receives the readable parts of the code, the text on the app's screens and your notes. Files that hold keys, such as `.env`, are never copied.
 - **Sign-ins are sealed** with a key that only your Windows account can open.
@@ -119,6 +119,12 @@ Windows 10 or 11 with Microsoft Edge or Google Chrome. Some repos need their own
 </details>
 
 <details>
+<summary><b>Where does it install, and how does it update?</b></summary>
+<br>
+It installs to <code>C:\Program Files\ShowcaseAI</code>, or to another folder you choose. Projects and videos are in <code>Documents\ShowcaseAI</code>. The app looks for new versions by itself and shows an <b>Update</b> button when there is one. One click downloads it, Windows asks for your permission, and the app opens again in the new version. Updating and uninstalling never touch your projects.
+</details>
+
+<details>
 <summary><b>Windows says it protected my PC. What now?</b></summary>
 <br>
 Windows shows this for new apps that aren't signed yet. If you downloaded the file from this page, choose <b>More info</b>, then <b>Run anyway</b>.
@@ -134,11 +140,11 @@ The download is for Windows. On other systems you can run it from source, below.
 
 <div align="center">
 
-<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/end.webp" alt="Your app is ready to film." width="100%"></a>
+<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI-Setup.exe"><img src="docs/promo/end.webp" alt="Your app is ready to film." width="100%"></a>
 
 <br><br>
 
-<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/download.webp" width="445" alt="Download for Windows"></a>
+<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI-Setup.exe"><img src="docs/promo/download.webp" width="445" alt="Download for Windows"></a>
 
 </div>
 
@@ -153,7 +159,7 @@ The download is for Windows. On other systems you can run it from source, below.
 npm install && npm run build && npm start   # http://127.0.0.1:8899
 ```
 
-You need Node 22.16 or newer, FFmpeg, and Edge, Chrome or Chromium. `npm run dev` for development, `npm test` for tests, `sh desktop/build.sh` for `dist/ShowcaseAI.exe`. Every push to `main` builds the exe, tests it on Windows and puts it on the latest release (bump `version` in `package.json` for a new release).
+You need Node 22.16 or newer, FFmpeg, and Edge, Chrome or Chromium. `npm run dev` for development, `npm test` for tests, `sh desktop/build.sh` for the Windows app in `dist/ShowcaseAI`, and [Inno Setup](https://jrsoftware.org/isinfo.php) with `desktop/setup/setup.iss` for its installer. Every push to `main` builds the installer, tests it on Windows and publishes it as a new release, which installed copies find by themselves. Raise `version` in `package.json` for a bigger step than the next number.
 
 - `server/studio.mjs`: the steps from address to film. Each one saves its result, so a film can stop and go on.
 - `server/director.mjs`: everything the AI is asked, and how its answers are checked.

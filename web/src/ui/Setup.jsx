@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ExternalLink, Play, Square } from 'lucide-react';
 import { call, go, set, toast, useStore } from '../lib/api.js';
 import { Area, Btn, Cards, Field, Range, Select, Sheet } from './kit.jsx';
+import { Version } from './Update.jsx';
 
 export default function Setup() {
   const a = useStore((s) => s.account), v = useStore((s) => s.voice), close = () => set({ sheet: null });
-  return <Sheet title="Settings" onClose={close}><div className="setup"><Brain a={a} /><Voice v={v} a={a} /></div></Sheet>;
+  return <Sheet title="Settings" onClose={close}><div className="setup"><Brain a={a} /><Voice v={v} a={a} /><Version /></div></Sheet>;
 }
 const visit = (to) => go(() => call(`/api/visit/${to}`, 'POST', {}));
 const Plug = ({ on, name, line, children, extra }) => <div className={`plug ${on ? 'on' : ''}`}><span className="plug-t"><b>{name}{on && <Check size={15} aria-label="Connected" />}</b><small>{line}</small></span><span className="acts">{children}</span>{extra}</div>;

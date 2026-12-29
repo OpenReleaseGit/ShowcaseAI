@@ -1,26 +1,67 @@
 name: Build
 permissions: { contents: read }
 on:
-  push: { branches: [main] }
+  push: { branches: [main], paths-ignore: ['**.md', 'docs/**'] }
   pull_request:
   workflow_dispatch:
-concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
+# One release at a time, so each gets its own number.
+concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: "${{ github.event_name == 'pull_request' }}" }
 jobs:
   windows-app:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs: { version: "${{ steps.number.outputs.version }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
+      # An installed app only updates to a higher number, so every release gets one.
+      - id: number
+        run: |
+          V=$(jq -r .version package.json)
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/tags"
+            V=$(node desktop/number.mjs "$V" < "$RUNNER_TEMP/tags")
+            npm version "$V" --no-git-tag-version --allow-same-version
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+        env: { GH_TOKEN: "${{ github.token }}" }
       - uses: actions/setup-go@v5
         with: { go-version-file: desktop/go.mod, cache-dependency-path: desktop/go.sum }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
       - run: sh desktop/build.sh
       - uses: actions/upload-artifact@v4
-        with: { name: ShowcaseAI-windows-x64, path: dist/ShowcaseAI.exe }
-  # The parts that only Windows can prove: the tests with Edge, the unpacking, and the finished exe opening its window.
+        with: { name: app, path: dist/ShowcaseAI, include-hidden-files: true, compression-level: 1, retention-days: 3 }
+  # The installer, and all of what it is for on a real Windows: installing, updating from inside the app, uninstalling.
+  windows-setup:
+    needs: windows-app
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env: { VERSION: "${{ needs.windows-app.outputs.version }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: app, path: dist/ShowcaseAI }
+      - name: Make the installer, and a pretend next version to update to
+        run: |
+          Copy-Item dist/ShowcaseAI dist/Next -Recurse
+          (Get-Content dist/Next/app/package.json -Raw) -replace '"version": "[^"]+"', '"version": "9.9.9"' | Set-Content dist/Next/app/package.json
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $next = Start-Process $iscc '/Q /DVersion=9.9.9 /DFrom=..\..\dist\Next /DName=Next /DQuick desktop\setup\setup.iss' -NoNewWindow -PassThru; $null = $next.Handle
+          & $iscc /Q "/DVersion=$env:VERSION" desktop\setup\setup.iss
+          if ($LASTEXITCODE) { exit 1 }
+          $next.WaitForExit(); if ($next.ExitCode) { exit 1 }
+          Get-Item dist/*.exe | Format-Table Name, Length
+      - run: ./tests/setup.ps1 dist/ShowcaseAI-Setup.exe dist/Next.exe $env:VERSION
+      - uses: actions/upload-artifact@v4
+        with: { name: ShowcaseAI-Setup, path: dist/ShowcaseAI-Setup.exe, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: setup-pictures, path: shots, if-no-files-found: ignore }
+  # The parts that only Windows can prove: the tests with Edge, and the finished app opening its window.
   windows-test:
     needs: windows-app
     runs-on: windows-latest
@@ -29,10 +70,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - uses: actions/setup-go@v5
-        with: { go-version-file: desktop/go.mod, cache-dependency-path: desktop/go.sum }
       - uses: actions/download-artifact@v4
-        with: { name: ShowcaseAI-windows-x64, path: dist }
+        with: { name: app, path: dist/ShowcaseAI }
       - run: choco install ffmpeg --no-progress -y
       - run: npm ci --no-audit --no-fund
       - run: npm run build
@@ -40,9 +79,7 @@ jobs:
       - run: dotnet build tests/winapp -c Release --nologo
       - run: npm test
         env: { ONNXRUNTIME_NODE_INSTALL: skip }
-      - run: Set-Content payload.zip x; go test -v .
-        working-directory: desktop
-      - run: ./tests/window.ps1 dist/ShowcaseAI.exe
+      - run: ./tests/window.ps1 dist/ShowcaseAI/ShowcaseAI.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: window, path: shots, if-no-files-found: ignore }
@@ -84,18 +121,21 @@ jobs:
           name: film
           if-no-files-found: ignore
           path: out/docs/Videos
-  # What lands on main and passed on Windows becomes the download. A new "version" in package.json makes a new release.
+  # What lands on main and passed on Windows becomes the download, and the update for everyone who has the app.
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [windows-app, windows-test, windows-desktop]
+    needs: [windows-app, windows-test, windows-desktop, windows-setup]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: ShowcaseAI-windows-x64, path: dist }
+        with: { name: ShowcaseAI-Setup, path: . }
+      # The app reads update.json from the newest release. A draft is not that yet, so it never sees half a release.
       - run: |
-          TAG="v$(jq -r .version package.json)"
-          gh release view "$TAG" || gh release create "$TAG" --title "ShowcaseAI $TAG" --generate-notes --latest
-          gh release upload "$TAG" dist/ShowcaseAI.exe --clobber
-        env: { GH_TOKEN: "${{ github.token }}" }
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then exit 0; fi
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          F=ShowcaseAI-Setup.exe
+          jq -n --arg v "${TAG#v}" --arg h "$(sha256sum $F | cut -d' ' -f1)" --argjson s "$(stat -c %s $F)" '{version: $v, size: $s, sha256: $h}' > update.json
+          gh release create "$TAG" $F update.json --draft --target "$GITHUB_SHA" --title "ShowcaseAI $TAG" --generate-notes
+          gh release edit "$TAG" --draft=false --latest
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", TAG: "v${{ needs.windows-app.outputs.version }}" }
