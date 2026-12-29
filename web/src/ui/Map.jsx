@@ -1,5 +1,5 @@
 // What the explorer found, drawn as a map: every screen it reached, how it got there, and what can be used on each.
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Ban, Minus, Plus, SquareStack } from 'lucide-react';
 import { Chip, IconBtn } from './kit.jsx';
 
@@ -11,10 +11,12 @@ function layout(a) {
   const cols = []; for (const s of a.screens) (cols[deep[s.id] ?? 0] ||= []).push(s); const at = {}, tall = Math.max(1, ...cols.map((c) => c?.length || 0)); cols.forEach((c, x) => c.forEach((s, y) => { at[s.id] = [x * (W + GX), (y + (tall - c.length) / 2) * (H + GY)]; })); return { at, w: cols.length * (W + GX) - GX, h: tall * (H + GY) - GY };
 }
 export function MapView({ p, atlas, sel, pick }) {
-  const [z, setZ] = useState(0.9), { at, w, h } = useMemo(() => layout(atlas), [atlas]), seen = new Set();
+  const [z, setZ] = useState(0.9), box = useRef(null), { at, w, h } = useMemo(() => layout(atlas), [atlas]), seen = new Set();
+  // All of it at first, as long as it can still be read.
+  useLayoutEffect(() => { const r = box.current; setZ(Math.min(1.1, Math.max(0.45, Math.min((r.clientWidth - 8) / (w + 64), (r.clientHeight - 8) / (h + 64))))); }, [w, h]);
   const lines = atlas.edges.filter((e) => e.how !== 'escape' && at[e.from] && at[e.to]).filter((e) => { const k = [e.from, e.to].sort().join(); return !seen.has(k) && seen.add(k); });
   return <div className="map"><div className="map-z"><IconBtn label="Smaller" onClick={() => setZ(Math.max(0.4, z - 0.15))}><Minus size={14} /></IconBtn><span>{Math.round(z * 100)}%</span><IconBtn label="Larger" onClick={() => setZ(Math.min(1.5, z + 0.15))}><Plus size={14} /></IconBtn></div>
-    <div className="map-s"><div style={{ width: (w + 64) * z, height: (h + 64) * z }}><div className="map-i" style={{ width: w + 64, height: h + 64, transform: `scale(${z})` }}>
+    <div className="map-s" ref={box}><div style={{ width: (w + 64) * z, height: (h + 64) * z }}><div className="map-i" style={{ width: w + 64, height: h + 64, transform: `scale(${z})` }}>
       <svg width={w + 64} height={h + 64} aria-hidden="true"><g transform="translate(32 32)">{lines.map((e, i) => { const [a, b] = at[e.from], [c, d] = at[e.to], back = c <= a, x1 = a + (back ? 0 : W), x2 = c + (back ? W : 0), y1 = b + H / 2, y2 = d + H / 2, same = a === c, on = sel === e.from || sel === e.to; return <path key={i} className={on ? 'on' : ''} d={same ? `M${a + W} ${y1} C${a + W + 46} ${y1} ${a + W + 46} ${y2} ${a + W} ${y2}` : `M${x1} ${y1} C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`} />; })}</g></svg>
       {atlas.screens.map((s) => <button type="button" key={s.id} className={`node ${s.kind} ${sel === s.id ? 'on' : ''}`} style={{ left: at[s.id][0] + 32, top: at[s.id][1] + 32, width: W, height: H }} aria-pressed={sel === s.id} onClick={() => pick(s.id)}><img src={shotOf(p, s.id)} alt="" loading="lazy" /><span><b>{s.name}</b><small>{s.id}</small></span></button>)}
     </div></div></div></div>;

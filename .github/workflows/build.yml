@@ -36,6 +36,7 @@ jobs:
       - run: choco install ffmpeg --no-progress -y
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - run: dotnet build desktop/helper -c Release --nologo
       - run: dotnet build tests/winapp -c Release --nologo
       - run: npm test
         env: { ONNXRUNTIME_NODE_INSTALL: skip }

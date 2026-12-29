@@ -316,7 +316,7 @@ export function report(p) {
   }
   const bad = lines(p).filter((l) => director.FILLER.test(l.say)); for (const l of bad) add(false, `Filler: "${l.say.match(director.FILLER)[0]}"`);
   // A line without its silences measures faster than running speech, and one of a few words says nothing about speed.
-  const fast = tl.lines.filter((l) => { const n = l.text.split(/\s+/).length; return l.file && n > 7 && n / (l.dur / 60000) > 230; }); if (fast.length) add(false, `${fast.length === 1 ? 'One line is' : `${fast.length} lines are`} spoken very fast.`);
+  const fast = tl.lines.filter((l) => { const n = l.text.length; return l.file && n > 30 && n / (l.dur / 1000) > 22; }); if (fast.length) add(false, `${fast.length === 1 ? 'One line is' : `${fast.length} lines are`} spoken very fast.`);
   if (!out.some((x) => x.scene)) add(true, 'Every scene reaches its goal'); if (!bad.length) add(true, 'No filler in the narration'); if (!fast.length) add(true, 'Narration at a natural speed'); add(true, 'Keys and passwords kept off screen');
   const s = Math.round(tl.dur / 1000), clock = (x) => `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`, to = PRESETS[p.brief.preset]; add(true, `Runs ${clock(s)}, aimed for about ${clock(p.brief.length)}`);
   if (to?.most) add(s <= to.most, s <= to.most ? `Short enough for ${to.name}` : `Too long for ${to.name}, which takes up to ${clock(to.most)}`);

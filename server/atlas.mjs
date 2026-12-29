@@ -24,7 +24,7 @@ export const locate = (atlas, l) => { const b = bones(l); let best = null, top =
 export function chart(atlas, l, from, by = '') {
   const was = locate(atlas, l); if (was) return [was, false];
   const n = {}; for (const x of l.items) if (x.g) n[x.g] = (n[x.g] || 0) + 1; const rows = {}, uses = [];
-  for (const x of l.items) { if (!USE(x)) continue; if (x.g && n[x.g] > 4 && x.at !== 'nav') { (rows[x.g] ||= { role: x.role, n: 0, eg: [], on: keyOf(x) }).n++; if (rows[x.g].eg.length < 3 && x.name) rows[x.g].eg.push(x.name.slice(0, 40)); if (rows[x.g].n > 1) continue; } uses.push({ on: keyOf(x), role: x.role, name: x.name, rect: x.rect, ...(x.at ? { at: x.at } : {}), ...(x.options ? { options: x.options } : {}), ...(x.disabled ? { disabled: true } : {}), ...(x.submit ? { submit: true } : {}), ...(x.href ? { href: x.href } : {}), ...(x.off ? { off: true } : {}) }); }
+  for (const x of l.items) { if (!USE(x)) continue; if (x.g && n[x.g] > 4 && x.at !== 'nav') { (rows[x.g] ||= { role: x.role, n: 0, eg: [], on: keyOf(x) }).n++; if (rows[x.g].eg.length < 3 && x.name) rows[x.g].eg.push(x.name.slice(0, 40)); if (rows[x.g].n > 1) continue; } uses.push({ on: keyOf(x), role: x.role, name: x.name, rect: x.rect, ...(x.at ? { at: x.at } : {}), ...(x.options ? { options: x.options } : {}), ...(x.disabled ? { disabled: true } : {}), ...(x.current ? { current: true } : {}), ...(x.submit ? { submit: true } : {}), ...(x.href ? { href: x.href } : {}), ...(x.off ? { off: true } : {}) }); }
   const s = { id: `S${atlas.screens.length + 1}`, name: (l.popup && !l.popup.name && by ? by : nameOf(l)).slice(0, 60), kind: l.popup?.kind || 'page', url: l.url, title: l.title, size: l.size, popup: l.popup ? { name: l.popup.name, rect: l.popup.rect } : null, on: from?.id || '', bones: bones(l), uses: uses.slice(0, 90), rows: Object.values(rows).filter((r) => r.n > 4), words: l.items.filter((x) => (x.role === 'text' || x.role === 'heading') && !x.off).map((x) => x.name).slice(0, 24) };
   atlas.screens.push(s); return [s, true];
 }
@@ -72,7 +72,7 @@ export async function explore(cam, { atlas = blank(), live = false, screens = 26
       if (!way) { await home(); way = route(atlas, at.id, to); } if (!way) return at.id === to;
       for (const e of way) { if (!(await press(e.on, e.how))) return false; [at, l] = await read(at); if (at.id !== e.to) return at.id === to; } return at.id === to;
     };
-    const left = (s) => s.uses.filter((u) => safe(u, live, s) && !done.has(`${s.id} ${u.on}`) && !(u.href && !cam.stays(u.href)));
+    const left = (s) => s.uses.filter((u) => safe(u, live, s) && !u.current && !done.has(`${s.id} ${u.on}`) && !(u.href && !cam.stays(u.href)));
     // The same control on every page leads to the same place. Trying it once is enough.
     const twin = (s, u) => u.at === 'nav' || u.at === 'top' || u.at === 'foot' ? atlas.screens.some((o) => o !== s && done.has(`${o.id} ${u.on}`) && o.uses.some((x) => x.on === u.on && x.at === u.at)) : false;
     while (n < tries && atlas.screens.length < screens && Date.now() < end && lost < 5) {
