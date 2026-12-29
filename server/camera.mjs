@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { SECRET } from './source.mjs';
 
 export const VIEW = [1440, 810], SCALE = 2;
 const EYES = readFileSync(fileURLToPath(new URL('./eyes.js', import.meta.url)), 'utf8');
@@ -18,8 +19,6 @@ export async function openBrowser(profile, args = []) {
   throw new Error(/not found|doesn't exist|ENOENT/i.test(why.message) ? 'ShowcaseAI needs Microsoft Edge or Google Chrome on this computer.' : `The hidden browser could not start: ${why.message.split('\n')[0]}`);
 }
 
-// What looks like a key or a token. The same list guards the page, in eyes.js.
-const SECRET = /\b(sk-[\w-]{16,}|sk_(live|test)_\w{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|xox[abprs]-[\w-]{10,}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]+|glpat-[\w-]{16,})/;
 
 export class Camera {
   // view: the size of the window the app is shown in. typing: how long a keystroke takes, as a share of the natural time.

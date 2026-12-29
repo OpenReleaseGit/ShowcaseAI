@@ -122,7 +122,7 @@ export const OUTLINE_MOST = 12;
 // The rough outline: what to show, in order. Each step is a sentence and, if the person gave one, a picture.
 export function cleanOutline(list) {
   if (!Array.isArray(list)) return [];
-  return list.slice(0, OUTLINE_MOST).map((s) => ({ text: String(s?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 400), ...(FILE.test(s?.image || '') ? { image: s.image } : {}) })).filter((s) => s.text || s.image);
+  return list.slice(0, 200).map((s) => ({ text: String(s?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 400), ...(FILE.test(s?.image || '') ? { image: s.image } : {}) })).filter((s) => s.text || s.image).slice(0, OUTLINE_MOST);
 }
 
 export function cleanBrief(b = {}) {

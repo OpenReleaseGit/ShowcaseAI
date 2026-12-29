@@ -31,7 +31,7 @@ export function read(html, base) {
   const hrefs = []; for (const m of body.matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) { try { const u = new URL(plain(m[1] ?? m[2] ?? m[3]), base); u.hash = ''; hrefs.push(u.href); } catch { /* not an address */ } }
   // The part that is the page itself, when the page says which part that is.
   const main = /<(main|article)\b[^>]*>([\s\S]*)<\/\1\s*>/i.exec(body); if (main && main[2].length > 600) body = main[2]; else body = body.replace(/<(nav|footer|header|aside)\b[\s\S]*?<\/\1\s*>/gi, ' ');
-  const text = tidy(plain(body.replace(/<h([1-6])\b[^>]*>/gi, (_, n) => `\n\n${'#'.repeat(+n)} `).replace(/<li\b[^>]*>/gi, '\n- ').replace(/<(br|hr)\b[^>]*>/gi, '\n').replace(/<\/(p|div|section|h[1-6]|li|ul|ol|tr|table|pre|blockquote|dd|dt)\s*>/gi, '\n').replace(/<(td|th)\b[^>]*>/gi, ' | ').replace(/<[^>]+>/g, ' ')));
+  const text = tidy(plain(body.replace(/<h([1-6])\b[^>]*>/gi, (_, n) => `\n\n${'#'.repeat(+n)} `).replace(/<li\b[^>]*>/gi, '\n- ').replace(/<(br|hr)\b[^>]*>/gi, '\n').replace(/<\/(p|div|section|h[1-6]|ul|ol|tr|table|pre|blockquote|dd|dt)\s*>/gi, '\n').replace(/<(td|th)\b[^>]*>/gi, ' | ').replace(/<[^>]+>/g, ' ')));
   return { title, text, hrefs };
 }
 
