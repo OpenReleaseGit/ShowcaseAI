@@ -56,11 +56,6 @@ jobs:
           $next.WaitForExit(); if ($next.ExitCode) { exit 1 }
           Get-Item dist/*.exe | Format-Table Name, Length
       - run: ./tests/setup.ps1 dist/ShowcaseAI-Setup.exe dist/Next.exe $env:VERSION
-      - name: Pictures in the log
-        if: always()
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          Get-ChildItem shots/*.png | ForEach-Object { $i = [Drawing.Image]::FromFile($_.FullName); $o = "$env:TEMP\$($_.BaseName).jpg"; $i.Save($o, [Drawing.Imaging.ImageFormat]::Jpeg); Write-Host "PIC $($_.BaseName) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($o)))" }
       - uses: actions/upload-artifact@v4
         with: { name: ShowcaseAI-Setup, path: dist/ShowcaseAI-Setup.exe, compression-level: 0 }
       - uses: actions/upload-artifact@v4
