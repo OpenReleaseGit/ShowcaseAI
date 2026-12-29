@@ -189,7 +189,7 @@ func run() error {
 	w.SetSize(1024, 680, web.HintMin)
 	dark := int32(1)
 	windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute").Call(uintptr(w.Window()), 20, uintptr(unsafe.Pointer(&dark)), 4)
-	up.opened(uintptr(w.Window()), func() { w.Dispatch(w.Terminate) })
+	up.opened(uintptr(w.Window()))
 	w.Navigate(url)
 	w.Run()
 	return nil

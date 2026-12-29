@@ -46,7 +46,10 @@ Start-Sleep 6; Shot 'update-1'
 Check (-not (Test-Path "$state\app-0123")) 'what the portable version unpacked is gone'
 $first = (Get-Process ShowcaseAI).Id
 Ask '/api/update' 'POST' | Out-Null
-Until 'the app closes for the update' 60 { -not (Get-Process -Id $first -ErrorAction SilentlyContinue) }
+Until 'Windows starts the installer' 60 { (Ask '/api/state').update.state -eq 'restarting' -or -not (Get-Process -Id $first -ErrorAction SilentlyContinue) }
+$since = Get-Date
+Until 'the app closes for the update' 30 { -not (Get-Process -Id $first -ErrorAction SilentlyContinue) }
+Write-Host "It took $([int]((Get-Date) - $since).TotalSeconds) s to close"
 Start-Sleep 2; Shot 'update-2'
 Until 'it opens again as 9.9.9' 180 { (Ask '/api/state').update.version -eq '9.9.9' }
 Start-Sleep 5; Shot 'update-3'

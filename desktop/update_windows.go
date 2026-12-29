@@ -61,13 +61,12 @@ type updater struct {
 	exe, data, scope string
 	mu               sync.Mutex
 	window           uintptr
-	quit             func()
 }
 
-func (u *updater) opened(window uintptr, quit func()) {
+func (u *updater) opened(window uintptr) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.window, u.quit = window, quit
+	u.window = window
 }
 
 func (u *updater) env(args []string) (env []string) {
@@ -113,9 +112,17 @@ func (u *updater) answer(line string, reply io.Writer) {
 	}
 	fmt.Fprintf(reply, "%s ok\n", f[1])
 	time.Sleep(900 * time.Millisecond) // the page hears about it first
-	if u.quit != nil {
-		u.quit()
-	}
+	closeWindow(u.window)
+}
+
+// closeWindow closes the window the way a person does. A message to the thread alone, which is what the window's own
+// Dispatch and Terminate use, is lost when Windows runs a message loop of its own at that moment, and then the
+// installer waits for nothing. A window that doesn't answer at all is not waited for either: the leash ends the service.
+func closeWindow(window uintptr) {
+	const wmClose = 0x10
+	windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW").Call(window, wmClose, 0, 0)
+	time.Sleep(12 * time.Second)
+	os.Exit(0)
 }
 
 // sealed opens the installer so that nothing can write to it or replace it while the handle is open, and checks it.
