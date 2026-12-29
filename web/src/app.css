@@ -423,3 +423,11 @@ main:focus { outline: 0; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
 @media (forced-colors: active) { .clip, .say, .cam, .act, .node { border: 1px solid; } }
+/* The library */
+.start .recent > section { display: flex; flex-direction: column; gap: var(--s-3); } .start .recent { gap: var(--s-6); } .start .recent section > header { display: flex; align-items: baseline; gap: var(--s-2); } .start .recent section > header h2 { font-size: var(--t-xl); }
+.work.app .bar-t .tag { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--t-sm); }
+.work.app .bar-t > .acts { flex: none; }
+.find.in { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 0 var(--s-2); background: var(--bg-0); border: 1px solid var(--line-ctl); border-radius: var(--r-md); } .find.in input { flex: 1; min-width: 0; min-height: 26px; background: none; border: 0; outline: 0; color: inherit; font: inherit; } .find.in:focus-within { outline: 2px solid var(--accent); }
+.about { display: flex; flex-direction: column; gap: var(--s-4); border: 0; padding: 0; margin: 0; min-width: 0; } .about .path { overflow-wrap: anywhere; color: var(--text-2); font-size: var(--t-sm); }
+.shots button > .no-c { display: grid; place-items: center; width: 72px; aspect-ratio: 16 / 9; flex: none; background: var(--bg-2); border-radius: var(--r-sm); color: var(--text-2); }
+.insp .what { color: var(--text-2); } .flows summary i { margin-left: auto; font-style: normal; font-size: var(--t-xs, 11px); color: var(--ok); }

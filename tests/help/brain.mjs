@@ -13,6 +13,8 @@ export async function brain(script, { voice = tone, port = 0 } = {}) {
     const system = messages[0].content, last = messages.at(-1).content;
     if (/From a repo you work out/.test(system)) return script.read;
     if (/^You study an app/.test(system)) return script.learn || { summary: 'It is used from its first page.', flows: [], terms: [], avoid: [] };
+    if (/^You label the screens/.test(system)) return { screens: Object.fromEntries(last.match(/for each of: (.+?)\. Say/)[1].split(', ').map((id) => [id, `where ${id} is used`])) };
+    if (/^You pick the screens/.test(system)) return { screens: script.choose ? script.choose(last) : ['S1'] };
     if (/^You direct short product films/.test(system)) return typeof script.plan === 'function' ? script.plan(last) : script.plan;
     if (/^You operate an app/.test(system)) {
       const title = system.match(/Scene "(.+?)":/)[1], todo = script.scenes[title], i = (at[title] ??= 0); if (!todo || i >= todo.length) { at[title] = 0; return { steps: [], done: true }; }

@@ -15,7 +15,7 @@ const USED = /^(textbox|combobox|searchbox|spinbutton|slider|select)$/;
 export const linesOf = (l) => l.items.map((x) => (!x.ref ? `${x.role === 'canvas' ? 'drawing area' : `${x.role} "${x.name}"`}` : `[${x.ref}] ${x.role} "${x.name}"${x.off ? ' (further down)' : `${USED.test(x.role) && x.value != null ? ` value="${x.value}"` : ''}${x.on ? ' (on)' : x.current ? ' (current)' : ''}${x.disabled ? ' (disabled)' : ''}${x.options ? ` options: ${x.options.join(' | ')}` : ''}`}`));
 export const wordsOf = (l) => l.items.filter((x) => x.role !== 'canvas' && x.role !== 'window' && x.name).map((x) => x.name);
 // The same screen looks a little different every time: a clock, a new row, a counter. Its bones stay the same.
-export const bones = (l) => { const n = {}; for (const x of l.items) if (x.g) n[x.g] = (n[x.g] || 0) + 1; return [...new Set(l.items.filter((x) => x.role !== 'text' && x.role !== 'image' && !x.off && (!x.g || n[x.g] < 5)).map((x) => `${x.role[0]}${x.role === 'textbox' || x.role === 'select' ? x.g || x.key || x.name : x.name.replace(/\d+/g, '#').slice(0, 32)}`))].sort(); };
+export const bones = (l) => { const n = {}; for (const x of l.items) if (x.g && !x.off) n[x.g] = (n[x.g] || 0) + 1; return [...new Set(l.items.filter((x) => x.role !== 'text' && x.role !== 'image' && !x.off && (!x.g || n[x.g] < 5)).map((x) => `${x.role[0]}${x.role === 'textbox' || x.role === 'select' ? x.g || x.key || x.name : x.name.replace(/\d+/g, '#').slice(0, 32)}`))].sort(); };
 export const like = (a, b) => { if (!a.length && !b.length) return 1; const s = new Set(b); let n = 0; for (const x of a) if (s.has(x)) n++; return n / (a.length + b.length - n || 1); };
 export const pathOf = (url) => String(url || '').replace(/[?].*$/, '').replace(/\/[0-9a-f-]{8,}|\/\d+/gi, '/#');
 export const sameScreen = (a, b) => !!a.popup === !!b.popup && (a.popup?.name || '') === (b.popup?.name || '') && pathOf(a.url) === pathOf(b.url) && like(a.bones || bones(a), b.bones || bones(b)) > 0.72;
@@ -37,7 +37,7 @@ export function find(items, on) {
 }
 
 export class Recorder {
-  constructor({ signal, view = VIEW, typing = 1 } = {}) { this.signal = signal; this.view = [...view]; this.typing = typing; this.mouse = [view[0] * 0.62, view[1] * 0.7]; this.errors = []; this.quick = false; this.fields = new Map(); this.hands = false; }
+  constructor({ signal, view = VIEW, typing = 1 } = {}) { this.signal = signal; this.view = [...view]; this.typing = typing; this.mouse = [view[0] * 0.62, view[1] * 0.7]; this.errors = []; this.quick = false; this.deep = false; this.fields = new Map(); this.hands = false; }
   secrets() { return [...new Set(this.fields.values())].filter((v) => v.length >= 6); }
 
   // ---------- Recording ----------

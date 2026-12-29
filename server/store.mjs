@@ -56,8 +56,8 @@ export const Projects = {
     if (!open.has(id)) { const p = load(join(dirOf(id), 'project.json')); if (!p) throw Object.assign(new Error('No such project'), { status: 404 }); p.brief = cleanBrief(p.brief); if (p.stage === 'learn') p.stage = 'explore'; open.set(id, p); }
     return open.get(id);
   },
-  create({ source, brief }) {
-    const id = uid(), now = Date.now(), p = { id, name: source.name, source, brief: cleanBrief(brief), created: now, updated: now, stage: 'read', state: 'new', log: [], scenes: [] };
+  create({ source, brief, ...more }) {
+    const id = uid(), now = Date.now(), p = { ...more, id, name: source.name, source, brief: cleanBrief(brief), created: now, updated: now, stage: 'read', state: 'new', log: [], scenes: [] };
     mkdirSync(dirOf(id), { recursive: true }); open.set(id, p); Projects.save(p);
     return p;
   },

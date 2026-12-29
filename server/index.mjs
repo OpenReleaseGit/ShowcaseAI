@@ -11,6 +11,7 @@ import * as openrouter from './ai/openrouter.mjs';
 import { reveal, visit } from './browse.mjs';
 import { cleanRun } from './director.mjs';
 import { IMAGE_MOST, INBOX, adopt, assetsOf, keepImage, keepZip, pickFolder, pickProgram } from './files.mjs';
+import * as library from './library.mjs';
 import { announce, receive } from './render.mjs';
 import { parse } from './source.mjs';
 import { canStage, installed } from './stage.mjs';
@@ -41,11 +42,17 @@ function file(req, res, path, cache = 'no-store') {
 // raw: the handler reads what was sent by itself, because it is a file and not JSON.
 const routes = [], on = (m, p, h, raw) => routes.push([m, new RegExp(`^${p.replace(/:(\w+)/g, '(?<$1>[\\w-]+)')}$`), h, raw]);
 const card = (p) => ({ id: p.id, name: p.name, state: p.state, stage: p.stage, updated: p.updated, source: p.source, film: p.film ? { dur: p.film.dur, at: p.film.at } : null, cover: !!studio.cover(p), colors: p.app?.colors, brief: { preset: p.brief.preset, aspect: p.brief.aspect, intent: p.brief.intent, length: p.brief.length } });
-const full = (p) => { const { tour, ...rest } = p; return { ...rest, fresh: !!p.film && !!p.script && p.film.of === studio.mark(p) && existsSync(p.film.file) }; };
+const full = (p) => { const { tour, ...rest } = p, app = p.kind === 'app' ? p : library.find(p.source); return { ...(p.kind === 'app' ? { videos: library.films(p).map(card) } : { library: app?.id }), ...rest, fresh: !!p.film && !!p.script && p.film.of === studio.mark(p) && existsSync(p.film.file) }; };
+// An app as the library shows it.
+const shelf = (a) => ({ id: a.id, name: a.name, what: a.app?.tagline || a.app?.what || '', state: a.state, stage: a.stage, source: a.source, atlas: a.atlas, indexed: a.indexed, recipes: a.know?.flows.length || 0, videos: library.films(a).length, updated: a.updated });
 const account = async () => ({ ...(await connections()), brain: Settings.get('brain', {}) });
 
-on('GET', '/api/state', async () => ({ projects: Projects.list().map(card), account: await account(), voice: await voice.status(), last: cleanBrief(Settings.get('last', {})), busy: studio.busy(), desk: canStage(), theme: Settings.get('theme', '') }));
+on('GET', '/api/state', async () => ({ projects: Projects.list().filter((p) => p.kind !== 'app').map(card), apps: library.all().map(shelf), account: await account(), voice: await voice.status(), last: cleanBrief(Settings.get('last', {})), busy: studio.busy(), desk: canStage(), theme: Settings.get('theme', '') }));
 on('POST', '/api/source', ({ b }) => parse(b.text));
+// Puts an app in the library and starts to index it. One that is there already is opened as it is.
+on('POST', '/api/apps', ({ b }) => { const source = parse(b.source), was = library.find(source), a = library.ensure(source, b.brief); if (!was && b.name) a.name = String(b.name).slice(0, 60); if (was && b.brief) a.brief = cleanBrief({ ...a.brief, ...b.brief }); Projects.save(a); if (b.index && a.state === 'draft') { if (studio.busy()) a.state = 'new'; else studio.go(a.id, 'read'); Projects.save(a); } return { ...full(a), known: !!was }; });
+on('POST', '/api/apps/:id/videos', ({ p }) => { const a = Projects.get(p.id); if (a.kind !== 'app') throw oops('No such app', 404); const s = library.starter(a), x = Projects.create({ ...s.more, source: a.source, brief: { ...cleanBrief(Settings.get('last', {})), ...Object.fromEntries(['context', 'docs', 'signin', 'audience', 'setup', 'own'].map((k) => [k, s.brief[k]])) } }); if (x.brief.bg === 'image') x.brief.bg = 'auto'; x.name = a.name; x.state = 'draft'; if (a.atlas) { library.lend(a, 'wide', x); x.atlas = a.atlas; } if (a.know) x.know = structuredClone(a.know); Projects.save(x); return full(x); });
+on('POST', '/api/projects/:id/enough', ({ p }) => { studio.enough(p.id); });
 on('POST', '/api/projects', ({ b }) => { const p = Projects.create({ source: parse(b.source), brief: b.brief }); adopt(p.id, p.brief); if (b.name) p.name = String(b.name).slice(0, 60); if (b.draft) p.state = 'draft'; Projects.save(p); if (!b.draft) { Settings.set('last', sticky(p.brief)); if (!studio.busy()) studio.go(p.id, 'read'); } return full(p); });
 // Files the person hands over: a picture for a step of the outline or for the backdrop, the app as a zip, or a folder
 // they point to in the computer's own dialog.
@@ -57,13 +64,14 @@ on('POST', '/api/folder', async () => { const path = await pickFolder(); if (pat
 on('GET', '/api/programs', () => ({ can: canStage(), programs: canStage() ? installed() : [] }));
 on('POST', '/api/program', async () => { const path = await pickProgram(); if (path == null) throw oops('This computer has no file dialog to offer. Paste the path of the program instead.', 501); return { path }; });
 on('GET', '/api/projects/:id', ({ p }) => full(Projects.get(p.id)));
+// Films keep their own copy of what they need, so an app can leave the library without them.
 on('DELETE', '/api/projects/:id', async ({ p }) => { await studio.stop(p.id); studio.forget(p.id); Projects.remove(p.id); });
 on('POST', '/api/projects/:id/go', async ({ p, b }) => {
   const x = Projects.get(p.id); if (studio.busy()) throw oops('Another film is being made. Wait for it, or stop it first.', 409);
   if (b.ready) await studio.ready(p.id);
   if (b.run) x.app.run = cleanRun(b.run);
   if (Array.isArray(b.scenes)) studio.board(p.id, b.scenes);
-  if (b.front) x.front = true; if (x.state === 'draft') Settings.set('last', sticky(x.brief)); if (b.remap) x.brief.remap = true;
+  if (b.front) x.front = true; if (x.state === 'draft' && x.kind !== 'app') Settings.set('last', sticky(x.brief)); if (b.remap) x.brief.remap = true;
   return full(studio.go(p.id, b.from));
 });
 on('POST', '/api/projects/:id/stop', async ({ p }) => { await studio.stop(p.id); return full(Projects.get(p.id)); });
@@ -123,6 +131,7 @@ const server = createServer(async (req, res) => {
   } catch (e) { if (!e.status && e.name !== 'AbortError') console.error(e); if (!res.headersSent) send(res, e.status >= 400 && e.status < 500 ? e.status : 500, { error: e.message, code: e.code }); else res.end(); }
 });
 
+library.adopt();
 // A film that was being made when the app closed can be picked up again.
 for (const p of Projects.list()) if (p.state === 'working' || p.state === 'ask') { if (p.state === 'working') { p.state = 'stopped'; Projects.save(p); } }
 server.requestTimeout = 0;

@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { listen, refresh, route, set, useStore } from './lib/api.js';
 import { Mark } from './ui/kit.jsx';
 import Home from './ui/Home.jsx';
+import AppSpace from './ui/AppSpace.jsx';
 import Setup from './ui/Setup.jsx';
 import Workspace from './ui/Workspace.jsx';
 
@@ -18,7 +19,7 @@ function App() {
   if (!ready || (open && !film)) return <div className="boot" role="status" aria-label="Opening"><Mark size={34} /></div>;
   return <>
     <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to the content</a>
-    {open ? <Workspace key={film.id} p={film} /> : <Home />}
+    {open ? film.kind === 'app' ? <AppSpace key={film.id} p={film} /> : <Workspace key={film.id} p={film} /> : <Home />}
     {sheet && <Setup />}
     {toast && <div key={toast.id} role={toast.kind === 'bad' ? 'alert' : 'status'} className={`toast ${toast.kind}`}>{toast.text}</div>}
   </>;

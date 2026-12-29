@@ -2,10 +2,10 @@
 // the same four parts: what there is to work with on the left, what it looks like in the middle, what is picked on the
 // right, and time along the bottom.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Circle, Clapperboard, Compass, Copy, Download, FolderOpen, ListTree, Moon, Play, Plus, RefreshCw, ScrollText, Settings2, Square, Sun, Wand2 } from 'lucide-react';
+import { ChevronLeft, Circle, Clapperboard, Compass, Copy, Download, FolderOpen, Library, ListTree, Moon, Play, Plus, ScrollText, Settings2, Square, Sun, Wand2 } from 'lucide-react';
 import { PHASES, PRESETS, STAGES, frameSize, phaseOf, viewportOf } from '../../../shared/options.js';
 import { chapters, timeline } from '../../../shared/timeline.js';
-import { call, canThink, clock, go, home, set, toast, useStore } from '../lib/api.js';
+import { call, canThink, clock, go, home, openFilm, set, toast, useStore } from '../lib/api.js';
 import { FrontGate, Halt, RunGate, SetupGate, Watch, act, put as send } from './Gates.jsx';
 import { BoardView, SceneForm } from './Board.jsx';
 import { Checks, ClipInfo, Lost, Monitor, Words, playback } from './Cut.jsx';
@@ -15,18 +15,19 @@ import { MapView, ScreenInfo, ScreenList } from './Map.jsx';
 import Preview from './Preview.jsx';
 import Timeline from './Timeline.jsx';
 
-const VERB = { read: 'Reading the code', start: 'Starting the app', explore: 'Exploring the app', plan: 'Writing the storyboard', shoot: 'Recording', write: 'Writing the script', voice: 'Recording the narrator', check: 'Checking the cut', render: 'Rendering' };
-const root = document.documentElement, KIND = { repo: 'Repo', folder: 'Project folder', url: 'Web address', program: 'Windows program' };
+export const VERB = { read: 'Reading the code', start: 'Starting the app', explore: 'Indexing the app', plan: 'Writing the storyboard', shoot: 'Recording', write: 'Writing the script', voice: 'Recording the narrator', check: 'Checking the cut', render: 'Rendering' };
+const root = document.documentElement;
+export const KIND = { repo: 'Repo', folder: 'Project folder', url: 'Web address', program: 'Windows program' };
 export function Theme() {
   const [t, setT] = useState(root.dataset.theme), next = t === 'dark' ? 'light' : 'dark';
   return <IconBtn label={`Switch to the ${next} theme`} onClick={() => { root.dataset.theme = next; localStorage.theme = next; setT(next); go(() => call('/api/theme', 'PUT', { theme: next })); }}>{t === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</IconBtn>;
 }
 // The edge between two panes. The size is kept for the next time.
-function Edge({ name, dir, value, onChange, min, max, label }) {
+export function Edge({ name, dir, value, onChange, min, max, label }) {
   const start = useRef(null), side = dir === 'left' ? 1 : -1, up = dir === 'bottom', lim = (v) => Math.min(max, Math.max(min, v)), put = (v) => { onChange(lim(v)); localStorage[`pane.${name}`] = lim(v); };
   return <div className={`edge ${dir}`} role="separator" tabIndex={0} aria-label={label} aria-orientation={up ? 'horizontal' : 'vertical'} aria-valuenow={value} aria-valuemin={min} aria-valuemax={max} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); start.current = [up ? e.clientY : e.clientX, value]; }} onPointerMove={(e) => { if (start.current) put(start.current[1] + ((up ? e.clientY : e.clientX) - start.current[0]) * side); }} onPointerUp={() => { start.current = null; }} onKeyDown={(e) => { const d = { ArrowLeft: -16, ArrowUp: -16, ArrowRight: 16, ArrowDown: 16 }[e.key]; if (d) { e.preventDefault(); put(value + d * side); } }} />;
 }
-const pane = (name, or) => +(localStorage[`pane.${name}`] || or);
+export const pane = (name, or) => +(localStorage[`pane.${name}`] || or);
 
 export default function Workspace({ p }) {
   const account = useStore((s) => s.account), busy = useStore((s) => s.busy), note = useStore((s) => s.note), thinks = canThink(account), voice = useStore((s) => s.voice);
@@ -50,7 +51,7 @@ export default function Workspace({ p }) {
   });
   // The one thing to do next, always in the same corner.
   const next = working ? <Btn onClick={() => act(p, 'stop')}><Square size={12} fill="currentColor" />Stop</Btn>
-    : draft ? <Btn kind="pri" disabled={other} onClick={() => begin()}><Compass size={14} />{!thinks ? 'Connect an AI' : !voice?.ready ? 'Set up the narrator' : 'Explore the app'}</Btn>
+    : draft ? <Btn kind="pri" disabled={other} onClick={() => begin()}><Compass size={14} />{!thinks ? 'Connect an AI' : !voice?.ready ? 'Set up the narrator' : p.atlas ? 'Write the storyboard' : 'Explore the app'}</Btn>
     : gate === 'plan' ? <Btn kind="pri" disabled={other} onClick={() => act(p, 'go')}><Circle size={12} fill="currentColor" />Record {todo} {todo === 1 ? 'scene' : 'scenes'}</Btn>
     : gate === 'cut' ? <Btn kind="pri" disabled={other} onClick={() => act(p, 'go', mute ? { from: 'voice' } : {})}><Clapperboard size={14} />Render the video</Btn>
     : gate ? null
@@ -58,7 +59,7 @@ export default function Workspace({ p }) {
     : p.state === 'done' && !p.fresh ? <Btn kind="pri" disabled={other} onClick={() => act(p, 'go', { from: mute ? 'voice' : 'check' })}><Clapperboard size={14} />{p.film ? 'Render the changes' : 'Render the video'}</Btn>
     : p.state === 'done' ? <Btn kind="pri" onClick={() => go(() => call(`/api/projects/${p.id}/reveal`, 'POST', {}))}><FolderOpen size={14} />Show the file</Btn>
     : <Btn kind="pri" disabled={other} onClick={() => begin()}><Play size={13} fill="currentColor" />{p.error ? 'Try again' : 'Continue'}</Btn>;
-  const lefts = { source: [], explore: [['map', 'Screens'], ['flows', 'Tasks']], story: [['flows', 'Tasks'], ['map', 'Screens']], record: [['scenes', 'Scenes']], edit: [['words', 'Script'], ['map', 'Screens']], deliver: [['words', 'Script']] }[view], tabs = [...lefts, ['log', 'Log']], binNow = tabs.some(([k]) => k === bin) ? bin : (working || (p.error && view === at)) ? 'log' : tabs[0][0];
+  const lefts = { source: [], explore: [['map', 'Screens'], ['flows', 'Recipes']], story: [['flows', 'Recipes'], ['map', 'Screens']], record: [['scenes', 'Scenes']], edit: [['words', 'Script'], ['map', 'Screens']], deliver: [['words', 'Script']] }[view], tabs = [...lefts, ['log', 'Log']], binNow = tabs.some(([k]) => k === bin) ? bin : (working || (p.error && view === at)) ? 'log' : tabs[0][0];
   const left = binNow === 'log' ? <Diary log={p.log} /> : binNow === 'map' ? (atlas ? <ScreenList p={p} atlas={atlas} sel={screen} pick={(id) => { setScreen(id); setView('explore'); }} /> : <p className="dim pad">Nothing has been explored yet.</p>) : binNow === 'flows' ? <Flows p={p} atlas={atlas} /> : binNow === 'words' && film ? <Words p={p} tl={tl} pb={pb} sel={sel} pick={pick} /> : <Takes p={p} sel={scene?.id} pick={(id) => setSel({ kind: 'scene', id })} />;
   const halted = idle && !draft && !gate && p.state !== 'done' && view === at;
   const middle = gate === 'run' && view === 'source' ? <RunGate p={p} /> : gate === 'setup' && view === at ? <SetupGate p={p} /> : gate === 'front' && view === at ? <FrontGate p={p} /> : halted ? <Halt p={p} thinks={thinks} busy={other} />
@@ -73,21 +74,21 @@ export default function Workspace({ p }) {
   return <div className="work" style={{ '--L': side ? `${L}px` : '0px', '--R': `${R}px`, '--B': bottom ? `${cut ? B : Q}px` : '0px' }}>
     <header className="bar-t"><IconBtn label="All projects" onClick={home}><ChevronLeft size={16} /></IconBtn><Mark size={18} /><h1 title={p.name}>{p.name}</h1>
       <nav aria-label="Workflow"><ol>{PHASES.map(([k, name], i) => { const cur = PHASES.findIndex((x) => x[0] === at), did = i < cur || (p.state === 'done' && (k !== 'deliver' || p.fresh)); return <li key={k}><button type="button" className={`${did ? 'did' : ''} ${k === at && working ? 'run' : ''} ${k === at && gate ? 'ask' : ''}`} aria-current={view === k ? 'page' : undefined} disabled={!has[k]} title={`${name} (${i + 1})`} onClick={() => setView(k)}><i aria-hidden="true">{k === at && working ? <Spinner label="Working" /> : i + 1}</i>{name}</button></li>; })}</ol></nav>
-      <div className="acts">{view === 'explore' && idle && atlas && <Sure ask="Explore from scratch?" run={() => act(p, 'go', { from: 'explore', remap: true })}><RefreshCw size={13} />Explore again</Sure>}{view === 'story' && idle && p.scenes.length > 0 && <><Btn onClick={add}><Plus size={13} />Scene</Btn><Sure ask="Replace the storyboard?" run={() => act(p, 'go', { from: 'plan' })}><Wand2 size={13} />Rewrite</Sure></>}{cut && <Lost n={mute} />}{next}<Theme /><IconBtn label="Settings" onClick={() => set({ sheet: 'setup' })}><Settings2 size={15} /></IconBtn></div></header>
+      <div className="acts">{view === 'explore' && idle && p.library && <Btn onClick={() => openFilm(p.library)}><Library size={13} />Open in the library</Btn>}{view === 'story' && idle && p.scenes.length > 0 && <><Btn onClick={add}><Plus size={13} />Scene</Btn><Sure ask="Replace the storyboard?" run={() => act(p, 'go', { from: 'plan' })}><Wand2 size={13} />Rewrite</Sure></>}{cut && <Lost n={mute} />}{next}<Theme /><IconBtn label="Settings" onClick={() => set({ sheet: 'setup' })}><Settings2 size={15} /></IconBtn></div></header>
     {side && <><aside className="pane l" aria-label="Library"><Tabs id="bin" label="Library" value={binNow} onChange={setBin} options={tabs} /><TabPanel id="bin" tab={binNow}>{left}</TabPanel></aside><Edge name="left" dir="left" value={L} onChange={setL} min={200} max={460} label="Width of the library" /></>}
     <main className="mid" id="main" tabIndex={-1}>{middle}</main>
     <Edge name="right" dir="right" value={R} onChange={setR} min={280} max={520} label="Width of the inspector" /><aside className="pane r" aria-label="Inspector"><Tabs id="in" label="Inspector" value={inspNow} onChange={setInsp} options={rights} /><TabPanel id="in" tab={inspNow}>{right}</TabPanel></aside>
     {bottom && <><Edge key={cut} name={cut ? 'bottom' : 'plan'} dir="bottom" value={cut ? B : Q} onChange={cut ? setB : setQ} min={cut ? 200 : 120} max={420} label="Height of the timeline" /><Timeline key={cut ? 'cut' : 'plan'} p={p} tl={cut ? tl : null} pb={pb} sel={cut ? sel : { kind: 'scene', id: scene?.id }} pick={pick} onOrder={working ? null : order} atlas={atlas} /></>}
-    <footer className="bar-b" role="status"><span className={`dot ${working ? 'run' : gate ? 'ask' : p.error ? 'bad' : p.state === 'done' && p.fresh ? 'ok' : ''}`} />{working ? <><b>{VERB[p.stage]}</b><span className="st">{note?.text || ''}</span><span className="bar"><i style={note?.part != null ? { width: `${note.part * 100}%` } : undefined} className={note?.part == null ? 'any' : ''} /></span></> : <b>{draft ? 'New project' : gate === 'plan' ? 'The storyboard is ready to look at' : gate === 'cut' ? 'The cut is ready to look at' : gate ? 'Waiting for you' : p.error ? 'Needs a look' : p.state === 'done' ? (p.fresh ? 'Rendered' : 'Not rendered yet') : other ? 'Waiting for another video' : STAGES.find(([k]) => k === p.stage)?.[1]}</b>}
+    <footer className="bar-b" role="status"><span className={`dot ${working ? 'run' : gate ? 'ask' : p.error ? 'bad' : p.state === 'done' && p.fresh ? 'ok' : ''}`} />{working ? <><b>{VERB[p.stage]}</b><span className="st">{note?.text || ''}</span><span className="bar"><i style={note?.part != null ? { width: `${note.part * 100}%` } : undefined} className={note?.part == null ? 'any' : ''} /></span></> : <b>{draft ? 'New video' : gate === 'plan' ? 'The storyboard is ready to look at' : gate === 'cut' ? 'The cut is ready to look at' : gate ? 'Waiting for you' : p.error ? 'Needs a look' : p.state === 'done' ? (p.fresh ? 'Rendered' : 'Not rendered yet') : other ? 'Waiting for another video' : STAGES.find(([k]) => k === p.stage)?.[1]}</b>}
       <span className="sp" />{p.atlas && <span>{p.atlas.screens} screens mapped</span>}<span>{KIND[p.source.kind]}</span><span>{PRESETS[b.preset]?.name}, {fw}×{fh}, {b.fps} fps</span>{tl && <span>{clock(tl.dur)}</span>}</footer>
   </div>;
 }
-function Diary({ log }) {
+export function Diary({ log }) {
   const box = useRef(null); useEffect(() => { const el = box.current?.closest('.tabpanel'); if (el) el.scrollTop = el.scrollHeight; }, [log.length]);
   return <ol className="diary" ref={box} role="log" aria-label="What happened so far">{log.map((l, i) => <li key={`${l.at}${i}`} className={l.kind}>{l.text}</li>)}{!log.length && <li>Nothing yet.</li>}</ol>;
 }
 // What the app is used for, as the studio learned it, and what it learned about working with it.
-const Flows = ({ p, atlas }) => (p.know ? <div className="flows"><p>{p.know.summary}</p>{p.know.flows.map((f) => <details key={f.name}><summary><ListTree size={13} aria-hidden="true" />{f.name}</summary><ol>{f.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>{f.result && <small>{f.result}</small>}</details>)}{atlas?.lessons.length > 0 && <><h4>Learned while recording</h4><ul className="lessons">{atlas.lessons.slice(-8).map((l) => <li key={l}>{l}</li>)}</ul></>}</div> : <p className="dim">What the app is used for appears here once it has been explored.</p>);
+export const Flows = ({ p, atlas }) => (p.know ? <div className="flows"><p>{p.know.summary}</p>{p.know.flows.map((f) => <details key={f.name}><summary><ListTree size={13} aria-hidden="true" />{f.name}{f.filmed && <i title="Worked in a video">filmed</i>}</summary><ol>{f.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>{f.result && <small>{f.result}</small>}</details>)}{atlas?.lessons.length > 0 && <><h4>Learned while recording</h4><ul className="lessons">{atlas.lessons.slice(-8).map((l) => <li key={l}>{l}</li>)}</ul></>}</div> : <p className="dim">What the app is used for appears here once it has been explored.</p>);
 const Takes = ({ p, sel, pick }) => <ul className="takes">{p.scenes.map((s, i) => <li key={s.id}><button type="button" className={sel === s.id ? 'on' : ''} aria-pressed={sel === s.id} onClick={() => pick(s.id)}><span className={`dot ${s.stuck ? 'warn' : s.take && !s.stale ? 'ok' : ''}`} /><span><b>{i + 1}. {s.title}</b><small>{s.stuck || (s.stale ? 'Changed, to be recorded again' : s.take ? `${s.take.steps.filter((k) => k.keep).length} actions, ${clock(s.take.frames.at(-1))}` : 'Not recorded yet')}</small></span></button></li>)}</ul>;
 function Take({ p, scene }) {
   if (!scene?.take) return <div className="note-c"><Clapperboard size={22} aria-hidden="true" /><h2>{scene?.title}</h2><p>Not recorded yet.</p></div>;
@@ -101,7 +102,7 @@ function Source({ p, put, locked }) {
     <div className="two-c"><Switch on={b.setup} onChange={(v) => put({ setup: v })} note="It opens for you first, to sign in or load data. What you type into password fields is never saved.">Let me set up the app first</Switch><Switch on={b.ask} onChange={(v) => put({ ask: v })} note={`Stops at ${code ? 'the commands, ' : ''}the storyboard and the cut. Off, it goes all the way by itself.`}>Stop for my review</Switch>{prog && <Switch on={b.own} onChange={(v) => put({ own: v })} note="Off, programs built on Chromium start with a fresh profile, so nothing of yours is in the film.">Use my own profile and data</Switch>}</div></fieldset></div>;
 }
 // Keeps the text while it is typed and saves it on leaving.
-function Saved({ value, save, ...p }) { const [v, setV] = useState(value); useEffect(() => setV(value), [value]); return <Area {...p} value={v} onChange={setV} onBlur={() => v !== value && save(v)} />; }
+export function Saved({ value, save, ...p }) { const [v, setV] = useState(value); useEffect(() => setV(value), [value]); return <Area {...p} value={v} onChange={setV} onBlur={() => v !== value && save(v)} />; }
 const late = (b, put) => ({ b, put });
 function Story({ p, put }) {
   const [d, setD] = useState(() => ({ intent: p.brief.intent, story: p.brief.story, must: p.brief.must, outline: p.brief.outline.map((s, i) => ({ ...s, _k: i })) })), t = useRef(null), last = useRef(null), flush = useCallback(() => { clearTimeout(t.current); if (last.current) { put(last.current); last.current = null; } }, []); // eslint-disable-line react-hooks/exhaustive-deps

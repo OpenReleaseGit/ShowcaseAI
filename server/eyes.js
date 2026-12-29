@@ -3,7 +3,7 @@
 (() => {
   if (window.__sc || window.top !== window) return;
   const KEYS = /\b(sk-[\w-]{16,}|sk_(live|test)_\w{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|xox[abprs]-[\w-]{10,}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]+|glpat-[\w-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
-  const S = (window.__sc = { refs: [], last: performance.now(), touched: new Set(), floats: new Set(), hidden: 0, secrets: [], hands: false });
+  const S = (window.__sc = { slid: new Set(), top: null, refs: [], last: performance.now(), touched: new Set(), floats: new Set(), hidden: 0, secrets: [], hands: false });
   // What the person typed into key and password fields while setting the app up by hand. It is blurred wherever it shows.
   const known = (t) => S.secrets.some((x) => t.includes(x)), secret = (t) => KEYS.test(t) || (S.secrets.length > 0 && known(t));
   const mask = (s) => { s = String(s || '').replace(new RegExp(KEYS, 'g'), '••••'); for (const x of S.secrets) s = s.split(x).join('••••'); return s; };
@@ -71,6 +71,7 @@
   };
   const above = (el) => { const r = rectOf(el), x = Math.min(innerWidth - 2, Math.max(1, r.x + r.w / 2)), pts = [[x, r.y + Math.min(r.h / 2, innerHeight)], [x, r.y + 8], [r.x + 8, r.y + r.h / 2]]; return pts.some(([a, b]) => { if (a < 0 || b < 0 || a >= innerWidth || b >= innerHeight) return false; for (let t = document.elementFromPoint(a, b); t; t = up(t)) if (t === el) return true; return false; }); };
   S.popup = () => {
+    S.top = null;
     const all = new Set(document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true],[role=menu],[role=listbox],[popover]')); try { for (const e of document.querySelectorAll('[popover]:not(:popover-open)')) all.delete(e); } catch {}
     // Many apps make their dialogs out of plain boxes. One that floats and has just come up counts too.
     for (const t of S.touched) for (let e = t, n = 0; e && e !== document.body && n < 8; e = up(e), n++) { if (e.nodeType !== 1 || !e.isConnected) break; const c = getComputedStyle(e); if (c.position === 'fixed' || (c.position === 'absolute' && +c.zIndex >= 1)) { S.floats.add(e); break; } }
@@ -78,20 +79,22 @@
     for (const e of S.floats) if (e.isConnected) all.add(e); else S.floats.delete(e);
     const found = []; for (const e of all) { if (!shown(e) || !e.innerText?.trim() || e.closest('nav,aside')) continue; const p = panel(e); if (!p || !shown(p)) continue; const r = rectOf(p), size = (r.w * r.h) / (innerWidth * innerHeight); if (size < 0.006 || size > 0.8 || !inView(r) || !above(p)) continue; if (S.floats.has(e) && (r.h < 70 || r.h > innerHeight * 0.94 || r.w > innerWidth * 0.94 || (r.y + r.h > innerHeight - 30 && r.h < 160))) continue; found.push([p, r]); }
     const top = found.filter(([p]) => !found.some(([q]) => q !== p && p.contains(q))).at(-1); if (!top) return null;
-    const [p, r] = top, x = Math.max(0, r.x), y = Math.max(0, r.y), head = p.querySelector('h1,h2,h3,h4,[role=heading]'); return { rect: [x, y, Math.min(innerWidth, r.x + r.w) - x, Math.min(innerHeight, r.y + r.h) - y].map(Math.round), name: squash(p.getAttribute('aria-label') || head?.innerText || '', 60), kind: p.closest('[role=menu],[role=listbox]') ? 'menu' : 'dialog' };
+    const [p, r] = top; S.top = p; const x = Math.max(0, r.x), y = Math.max(0, r.y), head = p.querySelector('h1,h2,h3,h4,[role=heading]'); return { rect: [x, y, Math.min(innerWidth, r.x + r.w) - x, Math.min(innerHeight, r.y + r.h) - y].map(Math.round), name: squash(p.getAttribute('aria-label') || head?.innerText || '', 60), kind: p.closest('[role=menu],[role=listbox]') ? 'menu' : 'dialog' };
   };
   // What a person sees right now, in reading order. Everything that can be used has a number.
-  S.look = () => {
-    S.refs = []; const items = []; let size = 0, below = 0;
-    const seen = {}, put = (x) => { const k = `${x.role} ${x.name}`; seen[k] = (seen[k] || 0) + 1; if (seen[k] > 4 && k.length < 24) return; if (size < 9000) { items.push(x); size += k.length + 6; } };
+  S.look = (deep) => {
+    // A deep look is for the index: it always starts from the top, so a page that was scrolled is still the same page.
+    if (deep) { for (const e of [document.scrollingElement, ...S.slid]) if (e?.scrollTop) e.scrollTo({ top: 0, behavior: 'instant' }); S.slid.clear(); }
+    const popup = S.popup(); S.refs = []; const items = []; let size = 0, below = 0;
+    const seen = {}, put = (x) => { const k = `${x.role} ${x.name}`; seen[k] = (seen[k] || 0) + 1; if (seen[k] > 4 && k.length < 24) return; if (size < (deep ? 60000 : 9000)) { items.push(x); size += k.length + 6; } };
     const visit = (node, inside) => {
       for (const n of node.childNodes) {
         if (n.nodeType === 3) { const t = squash(n.data, 160); if (!inside && t.length > 1) { const p = n.parentElement; if (p && shown(p) && inView(rectOf(p)) && reachable(p)) put({ role: /^H[1-6]$/.test(p.tagName) ? 'heading' : 'text', name: t, rect: round(rectOf(p)), g: build(p) }); } continue; }
         if (n.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD|OPTION|IFRAME)$/.test(n.tagName) || n.getAttribute('aria-hidden') === 'true') continue;
         const role = roleOf(n); let mine = inside;
-        if (role && shown(n) && S.refs.length < 220) {
+        if (role && shown(n) && S.refs.length < (deep ? 700 : 220)) {
           const r = rectOf(n), view = inView(r), name = nameOf(n), base = () => ({ ref: S.refs.length, role, name, rect: round(r), g: build(n), at: place(n), ...(n.tagName === 'A' && n.href ? { href: n.href } : {}), ...(n.type === 'submit' && n.form ? { submit: true } : {}), ...(n.type === 'password' ? { password: true } : {}) });
-          if (!view) { if (r.y >= innerHeight - 4 && ++below <= 25) { S.refs.push(n); put({ ...base(), off: true }); } mine = true; }
+          if (!view) { if (r.y >= innerHeight - 4 && (!S.top || S.top.contains(n)) && ++below <= (deep ? 400 : 25)) { S.refs.push(n); put({ ...base(), off: true }); } mine = true; }
           else if (reachable(n)) {
             S.refs.push(n); mine = role !== 'draggable' || !n.querySelector('button,a,input');
             const x = base(); if (/^(textbox|combobox|searchbox|spinbutton|slider|select)$/.test(role) && 'value' in n && n.type !== 'password') x.value = squash(n.tagName === 'SELECT' ? n.selectedOptions[0]?.text : n.value, 60);
@@ -106,10 +109,10 @@
     };
     if (document.body) visit(document.body, false);
     const d = document.scrollingElement || document.documentElement;
-    return { url: location.pathname + location.search + location.hash, title: document.title, items, popup: S.popup(), more: d.scrollHeight - innerHeight - d.scrollTop > 40, size: [innerWidth, innerHeight] };
+    return { url: location.pathname + location.search + location.hash, title: document.title, items, popup, more: d.scrollHeight - innerHeight - d.scrollTop > 40, size: [innerWidth, innerHeight] };
   };
   S.at = (ref) => { const el = S.refs[ref - 1]; if (!el || !el.isConnected) return null; return { ...rectOf(el), name: nameOf(el), role: roleOf(el), type: el.type || '', disabled: !!el.disabled }; };
-  S.bring = (ref) => { const el = S.refs[ref - 1]; if (!el) return; const r = rectOf(el); if (r.y < 60 || r.y + Math.min(r.h, innerHeight * 0.6) > innerHeight - 40) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  S.bring = (ref, quick) => { const el = S.refs[ref - 1]; if (!el) return; const r = rectOf(el); if (r.y < 60 || r.y + Math.min(r.h, innerHeight * 0.6) > innerHeight - 40) { if (quick) for (let e = up(el); e; e = up(e)) S.slid.add(e); } else return; el.scrollIntoView({ behavior: quick ? 'instant' : 'smooth', block: 'center' }); };
   S.empty = (ref) => { const el = S.refs[ref - 1]; if (!el) return; el.focus(); if (el.select) el.select(); else if (el.isContentEditable) getSelection().selectAllChildren(el); };
   S.choose = (ref, text) => { const el = S.refs[ref - 1], o = el?.options && [...el.options].find((x) => x.text.trim().toLowerCase() === String(text).trim().toLowerCase() || x.value === text); if (!o) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, o.value); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; };
   S.fresh = () => { S.touched.clear(); };

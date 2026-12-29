@@ -13,9 +13,9 @@ const asks = (s, how) => s.brain.asked.filter((x) => x[0] === 'chat' && x[1].sta
 const web = {
   read: { name: 'Slate', tagline: 'Plan the week', what: 'Slate is a task board. It is for small teams.', ui: 'web', run: { start: 'static' }, features: [] },
   plan: (map) => ({ name: 'Slate', tagline: 'Plan the week', scenes: [
-    { title: 'Add a task', goal: 'Make a new task.', at: idOf(map, / "Board":/), moves: [{ do: 'click', on: 'button "New task"', label: 'Open the form' }, { do: 'type', on: 'textbox "Task name"', text: 'Call the printer', label: 'Name it' }, { do: 'click', on: 'button "Create"', label: 'Add it' }], end: 'Call the printer' },
-    { title: 'See the week', goal: 'Open the reports.', at: idOf(map, / "Reports":/), moves: [{ do: 'show', on: 'text "31"', label: 'The number that matters' }], end: '' },
-    { title: 'About', goal: 'Open About.', at: idOf(map, / "Settings":/), moves: [{ do: 'click', on: 'button "Nowhere to be found"', label: 'Lost' }], end: '' }] }),
+    { title: 'Add a task', goal: 'Make a new task.', at: idOf(map, / "Board"[ :]/), moves: [{ do: 'click', on: 'button "New task"', label: 'Open the form' }, { do: 'type', on: 'textbox "Task name"', text: 'Call the printer', label: 'Name it' }, { do: 'click', on: 'button "Create"', label: 'Add it' }], end: 'Call the printer' },
+    { title: 'See the week', goal: 'Open the reports.', at: idOf(map, / "Reports"[ :]/), moves: [{ do: 'show', on: 'text "31"', label: 'The number that matters' }], end: '' },
+    { title: 'About', goal: 'Open About.', at: idOf(map, / "Settings"[ :]/), moves: [{ do: 'click', on: 'button "Nowhere to be found"', label: 'Lost' }], end: '' }] }),
   scenes: { About: [{ do: 'click', on: 'button "About"', label: 'Open it' }] },
   write: { open: { title: 'Slate', line: 'Plan the week', say: 'This is Slate.' }, close: { line: 'Plan it', say: 'It is free.' }, scenes: { 'Add a task': { beats: [[0, 'Open the form.'], [1, 'Give it a name.'], [2, 'It lands on top of the board.', 'Call the printer']] }, 'See the week': { beats: [[0, 'Thirty-one tasks are done.', '31']] }, About: { beats: [[0, 'And this is who made it.']] } } },
 };
@@ -28,7 +28,7 @@ test('explored once, then filmed from the map', { timeout: 280e3 }, async () => 
     assert.equal(asks(s, 'You operate'), 1, 'the AI is asked only where the storyboard ran out'); assert.deepEqual(p.scenes.map((x) => x.stuck), ['', '', '']); assert.deepEqual(p.scenes[0].take.steps.map((k) => [k.do, k.keep]), [['click', true], ['type', true], ['click', true]]);
     assert.ok(p.scenes[0].take.steps[0].popup && p.scenes[0].take.steps[2].shut, 'the pop-up is known to the camera'); assert.equal(p.scenes[2].take.steps.filter((k) => k.keep).length, 1); assert.ok(p.report.some((r) => r.ok && /aimed for about 0:10/.test(r.text)), 'the length is an aim, not a test');
     // The same app again: it is known.
-    let q = await s.call('/api/projects', 'POST', { source: board, brief: { length: 10, fps: 30, ask: true } }); await s.until(q.id); await s.call(`/api/projects/${q.id}/go`, 'POST', {}); q = await s.until(q.id); assert.equal(q.ask?.what, 'plan', q.error?.text); assert.ok(q.atlas.known && q.log.some((l) => /Already knows/.test(l.text))); assert.equal(q.scenes[0].moves.length, 3);
+    let q = await s.call('/api/projects', 'POST', { source: board, brief: { length: 10, fps: 30, ask: true } }); q = await s.until(q.id); assert.equal(q.ask?.what, 'plan', q.error?.text); assert.ok(q.log.some((l) => /same as last time/.test(l.text)) && q.log.some((l) => /Nothing has changed/.test(l.text)), 'nothing is read or explored twice'); assert.ok(q.know.flows.some((f) => f.filmed && f.name === 'Add a task'), 'what worked on film is a recipe now'); assert.equal(q.scenes[0].moves.length, 3);
     // The storyboard is the person's to change.
     q = await s.call(`/api/projects/${q.id}/scenes`, 'PUT', { scenes: [q.scenes[1], { ...q.scenes[0], title: 'First things' }] }); assert.deepEqual(q.scenes.map((x) => x.title), ['See the week', 'First things']);
     // A step taken out of the cut makes it shorter; put back, it is there again.

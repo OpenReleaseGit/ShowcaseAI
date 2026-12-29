@@ -1,6 +1,7 @@
 // What the video is about: a git address, a folder on this computer, or an app that is already running somewhere.
 // The code is always copied into the project's own folder, without its secrets, and only the copy is touched.
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
@@ -95,6 +96,12 @@ export function walk(dir, max = 4000) {
 // What looks like a key or a token. The same list guards the page, in eyes.js. Code that is read to the AI has them struck out.
 export const SECRET = /\b(sk-[\w-]{16,}|sk_(live|test)_\w{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|xox[abprs]-[\w-]{10,}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]+|glpat-[\w-]{16,})/;
 const slurp = (dir, f, n) => { try { return statSync(join(dir, f)).size > 2e6 ? '' : readFileSync(join(dir, f), 'utf8').slice(0, n).replace(new RegExp(SECRET, 'g'), '••••'); } catch { return ''; } };
+
+// One word for the app as it is now, to tell whether it has changed since. An address can't say, so it has none.
+export function printOf(source, dir) {
+  const h = createHash('sha256'); if (source.kind === 'url') return ''; if (source.kind === 'program') { try { const s = statSync(source.value); return `${s.size}:${Math.round(s.mtimeMs)}`; } catch { return ''; } }
+  for (const f of walk(dir, 20000)) { h.update(`${f}\0`); try { const s = statSync(join(dir, f)); h.update(s.size > 4e6 ? String(s.size) : readFileSync(join(dir, f))); } catch {} } return h.digest('hex').slice(0, 20);
+}
 
 // What a person would open first to understand an app: its readme, how it is started, and the screens it has.
 export function digest(dir, room = 60000) {

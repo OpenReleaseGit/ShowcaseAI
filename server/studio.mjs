@@ -1,6 +1,7 @@
 // Runs a film from address to file, one stage after the other. Every stage saves what it made, so a film can stop at any
 // point (a question, an error, the app being closed) and go on from there.
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PRESETS, STAGES, TYPING, viewportOf } from '../shared/options.js';
 import { timeline } from '../shared/timeline.js';
@@ -12,7 +13,8 @@ import { ingest, links } from './docs.mjs';
 import { pictures } from './files.mjs';
 import { find, linesOf, sameScreen, wordsOf } from './recorder.mjs';
 import { render } from './render.mjs';
-import { digest, fetchCode, guessRun } from './source.mjs';
+import * as library from './library.mjs';
+import { digest, fetchCode, guessRun, printOf } from './source.mjs';
 import { Stage, canStage } from './stage.mjs';
 import { Projects, dirOf, load, save, tell, uid } from './store.mjs';
 import * as voice from './voice/index.mjs';
@@ -80,26 +82,35 @@ const WORK = { read, start, explore, plan, shoot, write, voice: speak, check, re
 async function run(p, signal) {
   // Another app that is still open, waiting for an answer, could hold the same port. It opens again when its turn comes.
   await Promise.all([...stages.keys()].filter((id) => id !== p.id).map(closeStage));
-  for (let i = order.indexOf(p.stage); i < order.length; i++) {
+  // An app in the library goes as far as its index. A film goes all the way.
+  const last = p.kind === 'app' ? order.indexOf('explore') + 1 : order.length;
+  for (let i = Math.min(order.indexOf(p.stage), last - 1); i < last; i++) {
     signal.throwIfAborted(); p.stage = order[i]; p.state = 'working'; Projects.save(p);
     const ask = await WORK[p.stage](p, signal);
     if (ask) { p.state = 'ask'; p.ask = ask; Projects.save(p); return; }
   }
   p.state = 'done'; Projects.save(p);
 }
+// The person has seen enough of the exploring: it stops there, and goes on from there the next time.
+export function enough(id) { if (job?.id === id) job.enough = true; }
 
 // ---------- Read ----------
 async function read(p, signal) {
+  const app = library.ensure(p.source, p.brief); p.now = printOf(p.source);
   if (p.source.kind === 'program') { say(p, `Getting ${p.name} ready`); return; }
   if (p.source.kind === 'url') { say(p, `Opening ${new URL(p.source.value).host}`); return; }
-  const code = join(dirOf(p.id), 'room', 'code');
-  say(p, p.source.kind === 'folder' ? 'Copying the folder, without its keys' : 'Copying the repo'); await fetchCode(p.source, code, { signal });
+  const code = join(dirOf(p.id), 'room', 'code'), next = `${code}.new`;
+  say(p, p.source.kind === 'folder' ? 'Copying the folder, without its keys' : 'Copying the repo'); await fetchCode(p.source, next, { signal }); p.now = printOf(p.source, next);
+  // The same code as last time keeps the copy that is there, with everything that is installed in it.
+  if (p.copied === p.now && existsSync(code)) rmSync(next, { recursive: true, force: true }); else { await closeStage(p.id); rmSync(code, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); renameSync(next, code); p.ready = null; p.copied = p.now; }
   const root = p.source.sub ? join(code, p.source.sub) : code; if (!existsSync(root)) throw new Error('That folder is not in the repo.');
-  say(p, 'Reading the code'); p.app = await director.readRepo({ digest: digest(root), guess: guessRun(root), brief: p.brief, name: p.name, signal });
-  if (p.source.sub) p.app.run.cwd = [p.source.sub, p.app.run.cwd].filter(Boolean).join('/');
+  // An app from the library was read before, and its commands were allowed to run then.
+  const known = app.app?.run?.start && app.code ? app : null; if (known && known.code === p.now) { p.app = structuredClone(known.app); p.name = p.app.name; say(p, 'The code is the same as last time', 'know'); return; }
+  say(p, known ? 'The code has changed. Reading it again' : 'Reading the code'); const run = JSON.stringify(known?.app.run); p.app = await director.readRepo({ digest: digest(root), guess: known?.app.run || guessRun(root), brief: p.brief, name: p.name, signal });
+  if (p.source.sub && !(known && p.app.run.cwd.startsWith(p.source.sub))) p.app.run.cwd = [p.source.sub, p.app.run.cwd].filter(Boolean).join('/');
   p.name = p.app.name; say(p, p.app.what, 'know');
   if (p.app.ui === 'none') throw new Error(`${p.app.name} has no interface to film: it opens neither a page nor a window.`);
-  if (p.brief.ask) return { what: 'run' };
+  if ((p.brief.ask || p.kind === 'app') && JSON.stringify(p.app.run) !== run) return { what: 'run' };
 }
 
 // ---------- Start ----------
@@ -133,7 +144,7 @@ async function start(p, signal) {
     try { cam = await open(p, signal); break; } catch (e) {
       await closeStage(p.id); signal.throwIfAborted(); if (!['repo', 'folder'].includes(p.source.kind) || tries > 1 || !e.tail || e.code === 'no_stage') throw e;
       say(p, 'That did not start. Working out why', 'bad'); const f = await director.fixRun({ run: p.app.run, error: e.message, tail: e.tail, digest: digest(join(dirOf(p.id), 'room', 'code')), signal }); if (f.hopeless) throw Object.assign(new Error(f.why), { tail: e.tail });
-      const same = JSON.stringify(f.run) === JSON.stringify(p.app.run); p.app.run = f.run; p.app.why = f.why; p.ready = null; say(p, f.why, 'know'); if (p.brief.ask && !same) return { what: 'run', again: true };
+      const same = JSON.stringify(f.run) === JSON.stringify(p.app.run); p.app.run = f.run; p.app.why = f.why; p.ready = null; say(p, f.why, 'know'); if ((p.brief.ask || p.kind === 'app') && !same) return { what: 'run', again: true };
     }
   }
   if (shy(p, cam)) return shy(p, cam);
@@ -153,46 +164,70 @@ async function enter(p, cam, look, signal) {
 // ---------- Explore ----------
 const mapDir = (p) => join(dirOf(p.id), 'map');
 const drawn = new Map(); // project id -> its map, while it is in use
-export const atlasOf = (p) => { if (!drawn.has(p.id)) drawn.set(p.id, load(join(mapDir(p), 'atlas.json'), null)); return drawn.get(p.id); };
+// The index in the library can be brought up to date by a film, so outside its own work it is read afresh.
+export const atlasOf = (p) => { if (p.kind === 'app' && job?.id !== p.id) return load(join(mapDir(p), 'atlas.json'), null); if (!drawn.has(p.id)) drawn.set(p.id, load(join(mapDir(p), 'atlas.json'), null)); return drawn.get(p.id); };
 export const forget = (id) => drawn.delete(id);
-// The map goes to two places: into the project, and to where the next film of the same app will find it.
-function chart(p, atlas) {
-  drawn.set(p.id, atlas); mkdirSync(mapDir(p), { recursive: true }); save(join(mapDir(p), 'atlas.json'), JSON.stringify(atlas)); maps.remember(p.source, atlas); cpSync(mapDir(p), maps.homeOf(p.source), { recursive: true });
-  p.atlas = { at: atlas.at, screens: atlas.screens.length, ways: atlas.edges.length, lessons: atlas.lessons.length, ...(p.atlas?.known ? { known: true } : {}) };
-}
+const chart = (p, atlas) => { drawn.set(p.id, atlas); mkdirSync(mapDir(p), { recursive: true }); save(join(mapDir(p), 'atlas.json'), JSON.stringify(atlas)); p.atlas = { ...p.atlas, ...maps.count(atlas) }; };
+const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`, HOUR = 36e5;
+// Brings the index of the app up to date, or makes it, and hands it to the film. All of it belongs to the app in the
+// library; a film only borrows. What is certain not to have changed is not looked at again.
 async function explore(p, signal) {
   const cam = await open(p, signal); if (shy(p, cam)) return shy(p, cam);
   if (p.brief.setup && !stages.get(p.id).ready) { await arm(p, cam); return { what: 'setup', view: cam.view }; }
-  const first = await cam.look(), known = p.brief.remap ? null : maps.recall(p.source), local = p.source.kind !== 'url' || /^(localhost|127\.|\[?::1|192\.168\.|10\.)/.test(new URL(p.source.value).hostname); p.home ??= first.url; let atlas = null;
-  p.app = { ...(p.app || {}), colors: await cam.colors().catch(() => null) };
-  if (known && maps.locate(known, first)) { atlas = known; p.atlas = { known: true }; rmSync(mapDir(p), { recursive: true, force: true }); cpSync(maps.homeOf(p.source), mapDir(p), { recursive: true }); say(p, `Already knows this app: ${atlas.screens.length} screens from last time`, 'know'); }
+  const app = p.kind === 'app' ? p : library.ensure(p.source, p.brief), film = app !== p, size = library.layoutOf(cam.view), first = await cam.look(), live = p.source.kind === 'url' && !/^(localhost|127\.|\[?::1|192\.168\.|10\.)/.test(new URL(p.source.value).hostname); p.home ??= first.url;
+  p.app = { ...(p.app || {}), colors: await cam.colors().catch(() => null) }; const own = library.recall(app, size); let atlas = p.brief.remap ? null : own || (cam.native ? null : library.seed(app, size)), found = null;
+  const known = !!atlas, age = Date.now() - (atlas?.at || 0), same = p.now ? p.now === atlas?.of : age < HOUR / 6;
+  if (own && atlas?.full && film && same && maps.locate(atlas, first)) say(p, `Knows this app: ${many(atlas.screens.length, 'screen')}, ${many(app.know?.flows.length || 0, 'recipe')}. Nothing has changed since it was indexed`, 'know');
   else {
-    p.atlas = null; if (known) maps.forget(p.source); rmSync(mapDir(p), { recursive: true, force: true }); mkdirSync(mapDir(p), { recursive: true }); say(p, 'Exploring the app and drawing its map'); atlas = maps.blank(); drawn.set(p.id, atlas);
-    await maps.explore(cam, { atlas, live: !local, signal, onTry: (s, u, n) => note(p, `Trying ${u.on} on ${s.name}`, Math.min(0.95, n / 50)), onFind: (s) => { if (cam.last) writeFileSync(join(mapDir(p), `${s.id}.jpg`), cam.last); say(p, s.kind === 'page' ? s.name : `${s.name} (${s.kind})`, 'found'); tell('atlas', { id: p.id, n: atlas.screens.length }); } });
-    say(p, `Mapped ${atlas.screens.length} ${atlas.screens.length === 1 ? 'screen' : 'screens'} and ${atlas.edges.length} ways between them`, 'know');
+    atlas ||= library.drop(app, size); if (!known) atlas.of = p.now; drawn.set(p.id, atlas); mkdirSync(mapDir(p), { recursive: true }); const check = known && !(own && !atlas.full && same && age < HOUR); let checked = 0;
+    say(p, !known ? 'Indexing the app: every screen and every control' : check ? (own ? 'Checking the index against the app' : 'Checking the index in a window of this shape') : 'Going on with the index where it stopped');
+    const shoot = (s) => { if (!cam.last) return; library.picture(app, size, s.id, cam.last); if (film) writeFileSync(join(mapDir(p), `${s.id}.jpg`), cam.last); };
+    found = await maps.explore(cam, { atlas, live, check, signal, enough: () => !!job?.enough,
+      onTry: (s, u, n, left) => note(p, `Trying ${u.on} on ${s.name}, ${left} to go`, n / (n + left)), onCheck: (s, i, of) => { checked = i + 1; note(p, `Checking ${s.name}`, i / of); },
+      onFind: (s, l, other) => { shoot(s); if (!check || !other) say(p, `${s.kind === 'page' ? s.name : `${s.name} (${s.kind})`}`, 'found'); else say(p, `${s.name} has changed`, 'found'); tell('atlas', { id: p.id, n: atlas.screens.length }); }, onSave: (a) => { library.keep(app, size, a); if (film) chart(p, a); } });
+    const { screens, controls } = maps.count(atlas), stopped = !atlas.full ? `. ${many(atlas.left, 'control')} left for the next time` : '';
+    if (found.away) say(p, 'Most of the screens that were known could not be reached, so nothing was taken off the index. If the app was rebuilt, index it again from scratch', 'bad');
+    say(p, check ? `Checked ${many(checked, 'screen')}: ${found.changed.length} changed, ${found.added.length} new, ${found.gone.length} gone${stopped}` : `Indexed ${many(screens, 'screen')} and ${many(controls, 'control')}${stopped}`, 'know');
+    app.news = { at: Date.now(), changed: found.changed, added: check ? found.added : [], gone: found.gone.map((g) => g.name) };
   }
-  chart(p, atlas); p.brief.remap = false; const map = maps.write(atlas);
-  if (!p.app.what) { p.app = { ...(await director.readPages({ map, brief: p.brief, name: p.name, signal })), ui: p.source.kind === 'program' ? 'desktop' : 'web', colors: p.app.colors }; p.name = p.app.name; say(p, p.app.what, 'know'); }
-  await learn(p, map, signal);
+  p.brief.remap = false; if (atlas.full) atlas.of = p.now;
+  if (!p.app.what) { const k = app.app?.what ? app.app : await director.readPages({ map: maps.view(atlas, [], 14000), brief: p.brief, name: p.name, signal }); p.app = { ...k, ui: p.source.kind === 'program' ? 'desktop' : 'web', colors: p.app.colors }; p.name = p.app.name; say(p, p.app.what, 'know'); }
+  await label(p, atlas, signal); library.keep(app, size, atlas);
+  // The recipes are worked out again only when some of them no longer hold, or when there is more to know than before.
+  const docs = createHash('sha256').update(`${p.brief.docs}`).digest('hex').slice(0, 12), now = library.current(app.know, atlas);
+  if (now.know && now.all && !found?.added.length && (!links(p.brief.docs).length || app.know.of === docs)) { p.know = structuredClone(now.know); }
+  else { await learn(p, atlas, signal); p.know.of = links(p.brief.docs).length ? docs : app.know?.of; const names = new Set(p.know.flows.map((f) => f.name.toLowerCase())); p.know.flows.push(...(now.know?.flows || []).filter((f) => f.filmed && !names.has(f.name.toLowerCase()))); }
+  if (film) { app.app = structuredClone(p.app); app.name = p.name; app.know = structuredClone(p.know); if (app.state === 'draft') { app.state = 'done'; app.stage = 'explore'; } } app.code = p.now; app.indexed = Date.now(); app.layouts = { ...app.layouts, [size]: atlas.screens.length }; Projects.save(app);
+  if (film) library.lend(app, size, p); chart(p, atlas);
+}
+// A few words on what every screen is for, so the right one can be picked from the index alone. Only new screens need any.
+async function label(p, atlas, signal) {
+  const todo = atlas.screens.filter((s) => !s.what); for (let i = 0; i < todo.length;) {
+    const part = []; let size = 0; while (i < todo.length && part.length < 40 && size < 11000) { const t = maps.details(atlas, [todo[i].id], 1600); part.push([todo[i], t]); size += t.length; i++; }
+    note(p, 'Writing down what each screen is for', i / todo.length); const got = await director.purposes({ app: p.app, text: part.map((x) => x[1]).join('\n'), ids: part.map((x) => x[0].id), signal }).catch((e) => { signal.throwIfAborted(); console.error('purposes:', e.message); return {}; }); for (const [s] of part) if (got[s.id]) s.what = got[s.id];
+  }
 }
 // How the app is used, from what its makers wrote and from its map, before anything is planned.
-async function learn(p, map, signal) {
+async function learn(p, atlas, signal) {
   const docs = { pages: [], missed: [] }, readme = ['repo', 'folder'].includes(p.source.kind) ? ['README.md', 'readme.md', 'README.mdx', 'README.txt', 'README'].map((f) => { try { return readFileSync(join(dirOf(p.id), 'room', 'code', p.source.sub || '', f), 'utf8'); } catch { return ''; } }).find(Boolean) || '' : '';
   if (readme.trim()) docs.pages.push({ url: 'README', title: 'The readme that comes with the code', text: readme.slice(0, 9000) });
   if (links(p.brief.docs).length) {
     say(p, 'Reading the documentation'); const r = await ingest(p.brief.docs, { signal, say: (t) => note(p, t) }); docs.pages.push(...r.pages); docs.missed = r.missed;
     for (const m of r.missed) say(p, `Could not read ${m.url}: ${m.why}`, 'bad'); if (r.pages.length) say(p, `Read ${r.pages.length} ${r.pages.length === 1 ? 'page' : 'pages'} of documentation`, 'know');
   }
-  say(p, 'Working out how the app is used'); const k = await director.study({ app: p.app, brief: p.brief, map, docs: docs.pages, signal });
+  say(p, 'Working out how the app is used'); const k = await director.study({ app: p.app, brief: p.brief, map: maps.view(atlas, [], 24000), atlas, docs: docs.pages, signal });
   p.know = { ...k, sources: docs.pages.map((d) => ({ url: d.url, title: d.title, chars: d.text.length })), missed: docs.missed };
   say(p, k.flows.length ? `Learned ${k.flows.length} ${k.flows.length === 1 ? 'thing' : 'things'} the app is used for: ${k.flows.map((f) => f.name).join(', ')}` : k.summary, 'know');
 }
 
 // ---------- Plan ----------
+const ROOM = 16000;
 async function plan(p, signal) {
   const drew = (p.brief.outline || []).some((x) => x.image), images = drew && (await sees()) ? pictures(p.id, p.brief.outline) : [];
   if (drew && !images.length) say(p, 'The AI you connected cannot look at pictures, so it plans from the words of your outline', 'know');
-  say(p, 'Planning the scenes'); const r = await director.plan({ app: p.app, brief: p.brief, atlas: atlasOf(p), map: maps.write(atlasOf(p)), know: p.know, images, signal });
+  // A small app is read whole. Of a big one the AI reads one line per screen, picks what this film needs, and gets that in full.
+  const atlas = atlasOf(p); let ids = []; if (atlas && !maps.write(atlas, ROOM)) { say(p, 'Picking the screens this video needs'); ids = await director.choose({ app: p.app, brief: p.brief, know: p.know, index: maps.index(atlas), ids: atlas.screens.map((s) => s.id), signal }); }
+  say(p, 'Planning the scenes'); const r = await director.plan({ app: p.app, brief: p.brief, atlas, map: maps.view(atlas, ids, Math.max(ROOM, ids.length * 700)), know: p.know, images, signal });
   p.app.name = r.name; p.app.tagline = r.tagline; p.name = r.name; p.scenes = r.scenes.map((s) => ({ id: uid(), ...s })); p.script = null; say(p, `${p.scenes.length} scenes: ${p.scenes.map((s) => s.title).join(', ')}`, 'know');
   if (p.brief.ask) return { what: 'plan' };
 }
@@ -222,12 +257,14 @@ async function reach(p, cam, scene) {
 const named = (m) => `${m.do}|${m.on || m.name || m.key || m.for || ''}|${m.text || m.by || ''}`;
 // Whether a step did anything a viewer could see.
 const vain = (r) => !r.error && /^(click|double|press|choose)$/.test(r.do) && r.from === r.to && !r.shown.length && !r.result && !r.popup && !r.shut && !r.moved;
+// The part of the index that matters where the app is now: this screen, where it leads, and where the scene belongs.
+const around = (p, look, scene) => { const a = atlasOf(p); return a ? maps.view(a, [maps.locate(a, look)?.id, scene.at].filter(Boolean), 7000) : ''; };
 // The AI at the controls, for what the storyboard could not foresee. It is told what it has tried, can't try the same
 // thing on the same screen twice, and what turned out to lead nowhere is left out of the film.
-async function improvise(p, cam, scene, { signal, map = maps.write(atlasOf(p), 7000), turns = TURNS, next, rest = [], wish = '', quiet, count = () => 0, talk = [], tried = new Set() }) {
+async function improvise(p, cam, scene, { signal, map, turns = TURNS, next, rest = [], wish = '', quiet, count = () => 0, talk = [], tried = new Set() }) {
   const been = new Map(); let idle = 0;
   for (let turn = 0; turn < turns; turn++) {
-    const look = await cam.look(), a = await director.operate({ app: p.app || { name: p.name, what: '' }, scene, next, brief: p.brief, know: p.know, map, look, talk, left: turns - turn, note: wish, rest, signal });
+    const look = await cam.look(), a = await director.operate({ app: p.app || { name: p.name, what: '' }, scene, next, brief: p.brief, know: p.know, map: map ?? around(p, look, scene), look, talk, left: turns - turn, note: wish, rest, signal });
     for (const c of a.cut) { const s = cam.take?.steps.find((x) => x.n === c); if (s && !s.planned) s.keep = false; }
     const did = []; let failed = false, useful = false;
     for (const s of a.steps) {
@@ -245,7 +282,7 @@ async function improvise(p, cam, scene, { signal, map = maps.write(atlasOf(p), 7
 // What filming taught about the app is written on the map, so it is not found out twice.
 function learnt(p, look, x, what) { const a = atlasOf(p); if (!a) return; const s = maps.locate(a, look); maps.lesson(a, `${x.role} "${x.name}"${s ? ` on ${s.id}` : ''} ${what}`); if (s && what === 'does nothing' && !a.dead.some((d) => d.at === s.id && d.on === maps.keyOf(x))) a.dead.push({ at: s.id, on: maps.keyOf(x) }); }
 async function film(p, cam, scene, next, signal, wish = '') {
-  say(p, scene.title, 'scene'); const id = uid(), dir = join(dirOf(p.id), 'take', id); let stuck = '', n = 0, off = false; const count = () => ++n, moves = wish ? [] : scene.moves || [], atlas = atlasOf(p); cam.errors = [];
+  say(p, scene.title, 'scene'); const id = uid(), dir = join(dirOf(p.id), 'take', id); let stuck = '', n = 0, off = false, ended; const count = () => ++n, moves = wish ? [] : scene.moves || [], atlas = atlasOf(p); cam.errors = [];
   await reach(p, cam, scene); cam.begin(dir); cam.rest(true);
   try {
     let i = 0;
@@ -259,11 +296,11 @@ async function film(p, cam, scene, next, signal, wish = '') {
       if (r.error) { off = true; break; } if (vain(r)) { r.keep = false; if (x) learnt(p, l, x, 'does nothing'); if (m.do !== 'press') { off = true; i++; break; } } else if (m.label) say(p, m.label, 'act');
     }
     // Everything went as written when the words the scene ends on are there. Only otherwise is the AI asked to look.
-    const l = await cam.look(), want = (scene.end || '').toLowerCase().trim(), ended = !off && moves.length && (!want || wordsOf(l).some((w) => w.toLowerCase().includes(want) || (want.length > 12 && w.length > 5 && want.includes(w.toLowerCase()))));
-    if (!ended) stuck = await improvise(p, cam, scene, { signal, next, rest: off ? moves.slice(i) : [], wish, count });
+    const l = await cam.look(), want = (scene.end || '').toLowerCase().trim(), all = !off && moves.length && (!want || wordsOf(l).some((w) => w.toLowerCase().includes(want) || (want.length > 12 && w.length > 5 && want.includes(w.toLowerCase()))));
+    ended = !!all; if (!ended) stuck = await improvise(p, cam, scene, { signal, next, rest: off ? moves.slice(i) : [], wish, count });
     cam.rest(false); await cam.settle(1200); scene.colors = await cam.colors().catch(() => null);
   } finally { scene.take = null; const t = cam.end(); if (t) { if (t.steps.some((s) => s.keep) || !stuck) scene.take = { id, ...t }; scene.steps = t.steps.filter((s) => s.keep).map(({ n, do: d, label, name, typed, shown }) => ({ n, do: d, label, name, typed, shown })); } }
-  scene.stale = false; scene.stuck = stuck; scene.errors = cam.errors.slice(0, 3); if (stuck) say(p, `${scene.title}: ${stuck}`, 'bad'); if (atlas) chart(p, atlas);
+  scene.stale = false; scene.stuck = stuck; scene.errors = cam.errors.slice(0, 3); if (stuck) say(p, `${scene.title}: ${stuck}`, 'bad'); if (atlas) { chart(p, atlas); library.teach(p, library.layoutOf(cam.view), atlas); if (ended && !stuck) library.proven(p, scene); }
 }
 
 // Footage no scene uses any more.

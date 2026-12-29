@@ -45,9 +45,11 @@ Give it a GitHub repo, a project folder, a .zip, a web address or an **.exe**. Y
 
 <img src="docs/promo/setup.webp" alt="The map of an app: each screen is a picture, joined by lines to the screens it leads to." width="100%">
 
-**First it explores.** It tries each control once, and writes down every screen, what is on it and where it leads. It stays away from anything that deletes, sends, pays or signs out.
+**Add an app once.** ShowcaseAI starts it and indexes it: every screen, button and pop-up, what each is for and where it leads. It writes down what deletes, sends, pays or signs out, and never presses it.
 
-**Then it knows the way.** Scenes are planned on that map and carried out from it, so nothing is clicked to see what happens. The map is kept: the next film of the same app starts right away.
+**Make as many videos of it as you like.** The app stays in your library with its index and its recipes, such as how to create a task. Scenes are planned on that, so nothing is clicked to see what happens.
+
+**The app changes, and the index follows.** The next video checks the known screens and explores only what is new or different.
 
 <br>
 
@@ -155,7 +157,8 @@ You need Node 22.16 or newer, FFmpeg, and Edge, Chrome or Chromium. `npm run dev
 
 - `server/studio.mjs`: the steps from address to film. Each one saves its result, so a film can stop and go on.
 - `server/director.mjs`: everything the AI is asked, and how its answers are checked.
-- `server/atlas.mjs`: the explorer, and the map it writes for the AI. Kept in `%LOCALAPPDATA%`, one per app.
+- `server/atlas.mjs`: the explorer, and the index it writes for the AI: one line for each screen, and the detail only of the screens a film needs.
+- `server/library.mjs`: the apps, each with its index, recipes and start commands. Kept with the projects.
 - `server/recorder.mjs`: what every recording has in common. `server/camera.mjs`, `server/eyes.js`: web pages in a hidden browser.
 - `server/stage.mjs`, `desktop/helper/`: programs on a hidden Windows desktop (C#, UI Automation, PrintWindow).
 - `server/voice/`: the built-in narrator (Kokoro), Voicebox and OpenRouter voices.

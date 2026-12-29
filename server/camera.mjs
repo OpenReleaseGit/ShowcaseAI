@@ -68,7 +68,8 @@ export class Camera extends Recorder {
 
   // ---------- Looking ----------
   eval(fn, arg) { return this.page.evaluate(fn, arg); }
-  async look() { for (let i = 0; ; i++) try { return await this.eval(() => window.__sc.look()); } catch (e) { if (i > 4) throw e; await pause(400); } }
+  // deep: everything on the page, also what is far below the fold.
+  async look(deep = this.deep) { for (let i = 0; ; i++) try { return await this.eval((d) => window.__sc.look(d), deep); } catch (e) { if (i > 4) throw e; await pause(400); } }
   fresh() { return this.eval(() => window.__sc.fresh()).catch(() => {}); }
   changed() { return this.eval(() => window.__sc.changed()); }
   colors() { return this.eval(() => window.__sc.colors()); }
@@ -88,7 +89,7 @@ export class Camera extends Recorder {
     const spot = async () => {
       let r = s.ref && (await this.eval((n) => window.__sc.at(n), s.ref)); if (!r) throw new Error('That item is no longer on the page. Look again.');
       if (r.disabled && s.do === 'click') throw new Error(`"${r.name}" is disabled right now.`);
-      const y = r.y; await this.eval((n) => window.__sc.bring(n), s.ref); await this.settle(1500, 160);
+      const y = r.y; await this.eval(([n, q]) => window.__sc.bring(n, q), [s.ref, this.quick]); await this.settle(1500, 160);
       // Smooth scrolling changes nothing in the page itself, so the item is watched until it stops moving.
       for (let i = 0, was = ''; i < 25; i++) { const now = await this.eval((n) => window.__sc.at(n), s.ref); if (!now) break; const k = `${Math.round(now.x)},${Math.round(now.y)}`; r = now; if (k === was) break; was = k; await pause(70); }
       if (Math.abs(r.y - y) > 2) await wait(200);
