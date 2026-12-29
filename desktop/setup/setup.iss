@@ -61,9 +61,6 @@ FinishedLabelNoIcons=It looks for new versions by itself and tells you when ther
 FinishedLabel=It looks for new versions by itself and tells you when there is one.
 ClickFinish=
 
-[Tasks]
-Name: desktop; Description: "Put a shortcut on the desktop"
-
 [InstallDelete]
 ; Files that the new version no longer has.
 Type: filesandordirs; Name: "{app}\app"; Check: Ours
@@ -73,7 +70,7 @@ Source: "{#From}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs creat
 
 [Icons]
 Name: "{autoprograms}\ShowcaseAI"; Filename: "{app}\ShowcaseAI.exe"
-Name: "{autodesktop}\ShowcaseAI"; Filename: "{app}\ShowcaseAI.exe"; Tasks: desktop
+Name: "{autodesktop}\ShowcaseAI"; Filename: "{app}\ShowcaseAI.exe"; Check: OnDesktop
 
 [Run]
 Filename: "{app}\ShowcaseAI.exe"; Description: "Open ShowcaseAI"; Flags: nowait postinstall skipifsilent runasoriginaluser
@@ -93,12 +90,7 @@ begin
   Desktop.Width := WizardForm.SelectDirPage.Width - Desktop.Left;
   Desktop.Height := ScaleY(20);
   Desktop.Caption := 'Put a shortcut on the &desktop';
-  Desktop.Checked := WizardIsTaskSelected('desktop');
-end;
-
-function ShouldSkipPage(Page: Integer): Boolean;
-begin
-  Result := Page = wpSelectTasks;
+  Desktop.Checked := GetPreviousData('Desktop', 'yes') = 'yes';
 end;
 
 procedure CurPageChanged(Page: Integer);
@@ -106,12 +98,15 @@ begin
   if Page = wpSelectDir then WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
 end;
 
-{ An update keeps what was chosen the first time. }
-function NextButtonClick(Page: Integer): Boolean;
+function OnDesktop: Boolean;
 begin
-  if (Page = wpSelectDir) and not WizardSilent then
-    if Desktop.Checked then WizardSelectTasks('desktop') else WizardSelectTasks('!desktop');
-  Result := True;
+  Result := Desktop.Checked;
+end;
+
+{ An update keeps what was chosen the first time. }
+procedure RegisterPreviousData(Key: Integer);
+begin
+  if Desktop.Checked then SetPreviousData(Key, 'Desktop', 'yes') else SetPreviousData(Key, 'Desktop', 'no');
 end;
 
 { Someone may have picked a folder with things of their own in it. }

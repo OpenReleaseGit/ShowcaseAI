@@ -7,7 +7,8 @@ New-Item -ItemType Directory -Force shots, feed\latest\download, feed\download\v
 $dir = "$env:ProgramFiles\ShowcaseAI"; $exe = "$dir\ShowcaseAI.exe"; $state = "$env:LOCALAPPDATA\ShowcaseAI"
 $key = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShowcaseAI_is1'
 function Check($ok, $what) { if (-not $ok) { throw "Not so: $what" }; Write-Host "ok: $what" }
-function Until($what, $seconds, $test) { for ($i = 0; $i -lt $seconds * 2; $i++) { if (& $test) { Write-Host "ok: $what"; return }; Start-Sleep -Milliseconds 500 }; Shot 'stuck'; throw "Never happened: $what" }
+function Ask($path, $method = 'GET') { try { Invoke-RestMethod "http://127.0.0.1:8877$path" -Method $method -Headers @{ 'x-showcase' = 'test-token' } -ContentType 'application/json' -Body $(if ($method -eq 'POST') { '{}' }) -TimeoutSec 10 } catch { $null } }
+function Until($what, $seconds, $test) { for ($i = 0; $i -lt $seconds * 2; $i++) { if (& $test) { Write-Host "ok: $what"; return }; Start-Sleep -Milliseconds 500 }; Shot 'stuck'; Get-Content "$state\app.log" -ErrorAction SilentlyContinue; Ask '/api/state' | ConvertTo-Json -Depth 3 | Write-Host; throw "Never happened: $what" }
 function Shot($name) {
   $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $p = New-Object Drawing.Bitmap $b.Width, $b.Height
   [Drawing.Graphics]::FromImage($p).CopyFromScreen(0, 0, 0, 0, $p.Size); $p.Save("$pwd\shots\$name.png")
@@ -37,8 +38,8 @@ Copy-Item $next feed\download\v9.9.9\ShowcaseAI-Setup.exe
 @{ version = '9.9.9'; size = (Get-Item $next).Length; sha256 = (Get-FileHash $next).Hash.ToLower() } | ConvertTo-Json | Set-Content feed\latest\download\update.json -Encoding ascii
 Set-Content feed.mjs "import { createServer } from 'node:http'; import { createReadStream, existsSync } from 'node:fs'; createServer((q, r) => { const f = 'feed' + q.url; if (!existsSync(f)) { r.statusCode = 404; return r.end(); } createReadStream(f).pipe(r); }).listen(8123, '127.0.0.1');"
 $feed = Start-Process node feed.mjs -PassThru -WindowStyle Hidden
+Until 'the pretend GitHub answers' 30 { try { (Invoke-RestMethod http://127.0.0.1:8123/latest/download/update.json).version -eq '9.9.9' } catch { $false } }
 $env:SHOWCASE_UPDATE_FEED = 'http://127.0.0.1:8123'; $env:SHOWCASE_TOKEN = 'test-token'; $env:PORT = '8877'
-function Ask($path, $method = 'GET') { try { Invoke-RestMethod "http://127.0.0.1:8877$path" -Method $method -Headers @{ 'x-showcase' = 'test-token' } -ContentType 'application/json' -Body $(if ($method -eq 'POST') { '{}' }) -TimeoutSec 10 } catch { $null } }
 Start-Process $exe
 Until 'the installed app finds the new version by itself' 60 { (Ask '/api/state').update.latest -eq '9.9.9' }
 Start-Sleep 6; Shot 'update-1'
