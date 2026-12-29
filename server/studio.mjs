@@ -11,17 +11,18 @@ import { Camera } from './camera.mjs';
 import * as director from './director.mjs';
 import { ingest, links } from './docs.mjs';
 import { pictures } from './files.mjs';
-import { find, linesOf, sameScreen, wordsOf } from './recorder.mjs';
+import { find, linesOf, pause, sameScreen, wordsOf } from './recorder.mjs';
 import { render } from './render.mjs';
 import * as library from './library.mjs';
 import { digest, fetchCode, guessRun, printOf } from './source.mjs';
-import { Stage, canStage } from './stage.mjs';
+import { Stage, canStage, isChromium } from './stage.mjs';
+import { Machine } from './vm.mjs';
 import { Projects, dirOf, load, save, tell, uid } from './store.mjs';
 import * as voice from './voice/index.mjs';
 import { Room, roomEnv } from './workspace.mjs';
 
 const order = STAGES.map(([id]) => id), TURNS = 8;
-const stages = new Map(); // project id -> { room, camera, ready }: the app under review, running. ready: the person has set it up
+const stages = new Map(); // project id -> { room, camera, vm, ready }: the app under review, running. ready: the person has set it up
 let job = null; // one film at a time: two would fight over the processor and spoil each other's footage
 export const busy = () => job?.id || null;
 
@@ -40,7 +41,7 @@ export const env = { base: '', token: '' };
 function say(p, text, kind = 'do') { p.log = [...(p.log || []), { at: Date.now(), text, kind }].slice(-120); tell('say', { id: p.id, line: p.log.at(-1) }); }
 const note = (p, text, part) => tell('note', { id: p.id, text, part });
 
-async function closeStage(id) { const s = stages.get(id); stages.delete(id); lastLive = null; await s?.camera?.close(); await s?.room?.stop(); }
+async function closeStage(id) { const s = stages.get(id); stages.delete(id); lastLive = null; await s?.camera?.close().catch(() => {}); await s?.room?.stop(); await s?.vm?.close(); }
 let closing = false;
 export async function closeAll() { closing = true; job?.stop.abort(new Error('closing')); await Promise.all([...stages.keys()].map(closeStage)); }
 
@@ -117,32 +118,37 @@ async function read(p, signal) {
 // Opens the app where it can be filmed: a page in a hidden browser, a program on a hidden desktop of its own.
 const isDesk = (p) => p.source.kind === 'program' || p.app?.ui === 'desktop';
 async function open(p, signal) {
+  // Switched to the virtual machine or back since it was opened: what is open is the wrong one.
+  if (stages.get(p.id)?.camera && !!stages.get(p.id).vm !== p.brief.vm) await closeStage(p.id); if (stages.get(p.id)?.vm?.over) await closeStage(p.id);
   const s = stages.get(p.id) || {}, view = viewportOf(p.brief), typing = TYPING[p.brief.typing]?.[1] || 1, desk = isDesk(p); stages.set(p.id, s);
   if (s.camera && !s.camera.gone) { if (desk || String(s.camera.view) === String(view)) { s.camera.signal = signal; return s.camera; } await s.camera.close(); } s.camera = null; s.ready = false;
   if (desk && !canStage()) throw Object.assign(new Error('Desktop programs run on a hidden Windows desktop, so they need the Windows version of ShowcaseAI.'), { code: 'no_stage' });
   let url = p.source.value; const root = join(dirOf(p.id), 'room'), code = p.source.kind === 'repo' || p.source.kind === 'folder';
+  if (code && !existsSync(join(root, 'code'))) await fetchCode(p.source, join(root, 'code'), { signal });
+  if (p.brief.vm && !s.vm) { say(p, 'Starting the virtual machine'); s.vm = await Machine.boot({ source: p.source, code: code ? join(root, 'code') : '', signal, say: (l) => note(p, l) }); s.did = null; if (code) { note(p, 'Copying the app into the virtual machine'); await s.vm.do('code', {}, { signal }); } }
   if (code) {
-    const r = p.app.run; s.room = new Room(root, { say: (l) => note(p, l) });
-    if (!existsSync(join(root, 'code'))) await fetchCode(p.source, join(root, 'code'), { signal });
-    const did = JSON.stringify([r.install, r.build, r.cwd]); if (p.ready !== did) { p.ready = null; if (r.install) { say(p, 'Installing what the app needs'); await s.room.run(r.install, { cwd: r.cwd, env: r.env, signal }); } if (r.build) { say(p, 'Building the app'); await s.room.run(r.build, { cwd: r.cwd, env: r.env, signal }); } p.ready = did; Projects.save(p); }
+    const r = p.app.run, talk = { say: (l) => note(p, l) }; s.room = s.vm ? s.vm.room(talk) : new Room(root, talk);
+    const did = JSON.stringify([r.install, r.build, r.cwd]); if ((s.vm ? s.did : p.ready) !== did) { if (!s.vm) p.ready = null; if (r.install) { say(p, 'Installing what the app needs'); await s.room.run(r.install, { cwd: r.cwd, env: r.env, signal }); } if (r.build) { say(p, 'Building the app'); await s.room.run(r.build, { cwd: r.cwd, env: r.env, signal }); } if (s.vm) s.did = did; else { p.ready = did; Projects.save(p); } }
     if (!desk) { say(p, 'Starting the app'); url = await s.room.start(r, { signal }); }
   }
   if (desk) {
-    say(p, 'Opening it on a hidden desktop'); const stage = await Stage.open({ signal, view, say: (l) => note(p, l) }), r = p.app?.run;
+    say(p, s.vm ? 'Opening it in the virtual machine' : 'Opening it on a hidden desktop'); const stage = await Stage.open({ signal, view, say: (l) => note(p, l), vm: s.vm }), r = p.app?.run;
     // A program gets a fresh profile, so nothing of the person's own is on screen and their open copy is left alone.
-    try { s.camera = await stage.start(code ? { command: r.start, cwd: join(root, 'code', r.cwd || ''), env: roomEnv(root, r.env), clean: true, wait: 240e3 } : { path: p.source.value, profile: p.brief.own ? '' : join(root, 'profile') }, { signal, typing }); } catch (e) { await stage.close(); throw e; }
-    if (s.camera.blank && p.front) await s.camera.front(true);
-  } else { say(p, 'Opening it on a hidden screen'); s.camera = await Camera.open(url, { signal, view, typing }); }
+    const inside = async () => { if (code) { const e = await s.vm.do('env', { env: r.env }, { signal }); return { command: r.start, cwd: s.vm.path(e.cwd, r.cwd), env: e.env, clean: true, wait: 240e3 }; } note(p, 'Copying the program into the virtual machine'); const g = await s.vm.do('program', { chromium: isChromium(s.vm.host) }, { signal }); return { path: g.path, args: s.vm.args, host: s.vm.host, profile: g.profile, env: g.env }; };
+    try { s.camera = await stage.start(s.vm ? await inside() : code ? { command: r.start, cwd: join(root, 'code', r.cwd || ''), env: roomEnv(root, r.env), clean: true, wait: 240e3 } : { path: p.source.value, profile: p.brief.own ? '' : join(root, 'profile') }, { signal, typing }); } catch (e) { await stage.close(); throw e; }
+    // The screen in the virtual machine is nobody's, so it can be used without asking.
+    if (s.camera.blank && (p.front || s.vm)) await s.camera.front(true); let blank = !!s.vm && s.camera.isFront; for (let i = 0; i < 16 && blank; i++) { await pause(300); blank = (await stage.ask('state')).blank; } if (blank) throw new Error("This program shows nothing in a virtual machine, most likely because it needs the computer's own graphics card. Switch the virtual machine off for it and try again.");
+  } else { say(p, s.vm ? 'Opening it in the virtual machine' : 'Opening it on a hidden screen'); s.camera = await Camera.open(url, { signal, view, typing, vm: s.vm }); }
   s.camera.onLive = show; if (s.camera.last) show(s.camera.last); return s.camera;
 }
 // A program that draws straight to the graphics card can only be filmed while its desktop is on the screen. That takes
 // the person's screen for a while, so it is theirs to allow.
-const shy = (p, cam) => (cam.blank && !p.front ? { what: 'front' } : null);
+const shy = (p, cam) => (cam.blank && !p.front && !p.brief.vm ? { what: 'front' } : null);
 async function start(p, signal) {
   let cam;
   for (let tries = 0; ; tries++) {
     try { cam = await open(p, signal); break; } catch (e) {
-      await closeStage(p.id); signal.throwIfAborted(); if (!['repo', 'folder'].includes(p.source.kind) || tries > 1 || !e.tail || e.code === 'no_stage') throw e;
+      await closeStage(p.id); signal.throwIfAborted(); if (!['repo', 'folder'].includes(p.source.kind) || tries > 1 || !e.tail || ['no_stage', 'no_vm', 'vm_busy'].includes(e.code)) throw e;
       say(p, 'That did not start. Working out why', 'bad'); const f = await director.fixRun({ run: p.app.run, error: e.message, tail: e.tail, digest: digest(join(dirOf(p.id), 'room', 'code')), signal }); if (f.hopeless) throw Object.assign(new Error(f.why), { tail: e.tail });
       const same = JSON.stringify(f.run) === JSON.stringify(p.app.run); p.app.run = f.run; p.app.why = f.why; p.ready = null; say(p, f.why, 'know'); if ((p.brief.ask || p.kind === 'app') && !same) return { what: 'run', again: true };
     }

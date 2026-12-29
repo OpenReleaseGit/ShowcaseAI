@@ -17,6 +17,10 @@ test('a real program on the hidden desktop, by hand', { skip: !here, timeout: 12
     await use('tab "Summary"'); keep('summary'); assert.ok(l.items.some((x) => /Paid on time/.test(x.name))); const t = cam.end(); console.log('frames', t.frames.length); assert.ok(t.frames.length > 12, 'it was filmed as it happened');
   } catch (e) { console.log(said.join('\n')); throw e; } finally { await stage.close(); }
 });
+test('the same program through the far half of the virtual machine', { skip: !here, timeout: 200e3 }, async () => {
+  const s = await studio({ pages: { name: 'Ledger', tagline: 'Invoices in one list', what: 'Ledger keeps invoices. It is for small shops.', features: [] }, plan: () => ({}), write: {} }, { env: { SHOWCASE_VM: 'local' }, log: console.log });
+  try { let a = await s.call('/api/apps', 'POST', { source: exe, index: true, brief: { vm: true } }); a = await s.until(a.id); assert.equal(a.state, 'done', a.error?.text); assert.ok(a.atlas.screens >= 2); assert.ok(a.log.some((l) => /Opening it in the virtual machine/.test(l.text))); } finally { await s.close(); }
+});
 test('a film of a real program', { skip: !here, timeout: 400e3 }, async () => {
   const s = await studio({ pages: { name: 'Ledger', tagline: 'Invoices in one list', what: 'Ledger keeps invoices. It is for small shops.', features: [] },
     plan: (map) => { console.log(map); return { name: 'Ledger', tagline: 'Invoices in one list', scenes: [{ title: 'Add an invoice', goal: 'Add an invoice for a client.', at: idOf(map, /window/), moves: [{ do: 'click', on: 'button "New invoice"', label: 'Open the form' }, { do: 'type', on: 'textbox "Client name"', text: 'Lighthouse Cafe', label: 'Name the client' }, { do: 'click', on: 'button "Add invoice"', label: 'Add it' }], end: 'Lighthouse Cafe' }] }; },

@@ -8,6 +8,7 @@ import { newVideo } from './Home.jsx';
 import { Btn, Chip, Field, IconBtn, Mark, Spinner, Sure, Switch, TabPanel, Tabs } from './kit.jsx';
 import { MapView, ScreenInfo, ScreenList } from './Map.jsx';
 import { UpdateButton } from './Update.jsx';
+import { VmSwitch } from './Vm.jsx';
 import { Diary, Edge, Flows, KIND, Saved, Theme, VERB, pane } from './Workspace.jsx';
 
 const some = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -40,6 +41,6 @@ function About({ p, working, atlas, other, index }) {
   const b = p.brief, put = (x) => send(p, 'brief', x), prog = p.source.kind === 'program', text = (k, label, hint, eg, rows = 1) => <Field label={label} hint={hint}>{(id, h) => <Saved id={id} aria-describedby={h} rows={rows} placeholder={eg} value={b[k]} save={(v) => put({ [k]: v })} />}</Field>;
   return <fieldset className="about" disabled={working}><p className="chips"><Chip>{KIND[p.source.kind]}</Chip></p><p className="path">{p.source.value}</p>{p.app?.what && <p>{p.app.what}</p>}
     {text('context', 'About the app', 'Optional. What it is for, in your own words.', 'A planning board for small teams', 2)}{text('docs', 'Documentation', 'Optional. Up to four links, read at the next check.', 'https://docs.your-app.com', 2)}{text('signin', 'Demo sign-in', 'The AI reads this and types it. Use a demo account.', 'demo@example.com / demo1234')}
-    <Switch on={b.setup} onChange={(v) => put({ setup: v })} note="It opens for you first, each time, to sign in or load data.">Let me set up the app first</Switch>{prog && <Switch on={b.own} onChange={(v) => put({ own: v })} note="Off, programs built on Chromium start with a fresh profile.">Use my own profile and data</Switch>}
+    <Switch on={b.setup} onChange={(v) => put({ setup: v })} note="It opens for you first, each time, to sign in or load data.">Let me set up the app first</Switch><VmSwitch on={b.vm} onChange={(v) => put({ vm: v })} />{prog && !b.vm && <Switch on={b.own} onChange={(v) => put({ own: v })} note="Off, programs built on Chromium start with a fresh profile.">Use my own profile and data</Switch>}
     <div className="acts">{atlas && <Sure ask="Index it from scratch?" disabled={other} run={() => index({ remap: true })}><RefreshCw size={13} />Index from scratch</Sure>}<Sure ask="Remove it? Its videos stay." run={() => go(async () => { await call(`/api/projects/${p.id}`, 'DELETE'); home(); })}><Trash2 size={13} />Remove from the library</Sure></div></fieldset>;
 }
