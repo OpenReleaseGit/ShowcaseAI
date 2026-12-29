@@ -16,17 +16,19 @@ function Wizard { Get-Process | Where-Object { $_.MainWindowTitle -eq 'ShowcaseA
 $keys = New-Object -ComObject WScript.Shell
 function Press($k) { $keys.AppActivate((Wizard).Id) | Out-Null; Start-Sleep -Milliseconds 400; $keys.SendKeys($k); Start-Sleep 1 }
 
-# As a person does it: Next, Install, and off with "Open ShowcaseAI" at the end.
+# As a person does it: Install, and off with "Open ShowcaseAI" at the end.
 $p = Start-Process (Resolve-Path $setup) -PassThru
 Until 'the installer opens' 60 { Wizard }
-Start-Sleep 2; Shot 'setup-1'; Press '%n'; Shot 'setup-2'; Press '%i'; Start-Sleep 4; Shot 'setup-3'
+Start-Sleep 2; Shot 'setup-1'; Press '%i'; Start-Sleep 2; Shot 'setup-2'
 Until 'the files are in Program Files' 180 { (Test-Path $key) -and (Test-Path $exe) }
-Start-Sleep 3; Shot 'setup-4'; Press ' '; Press '%f'
+Start-Sleep 5; Shot 'setup-3'; Press ' '; Press '%f'
 Check $p.WaitForExit(30000) 'the installer closes'
 $reg = Get-ItemProperty $key
 Check ($reg.InstallLocation.TrimEnd('\') -eq $dir) 'Windows knows where it is'
 Check ($reg.DisplayVersion -eq $version) "Windows lists version $version"
 Check (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\ShowcaseAI.lnk") 'it is in the Start menu'
+$lnk = "$env:PUBLIC\Desktop\ShowcaseAI.lnk"
+Check (Test-Path $lnk) 'it is on the desktop'
 Check (-not (Get-Process ShowcaseAI -ErrorAction SilentlyContinue)) 'it did not open, as asked'
 
 # What only the old version has must be gone after the update. What the portable versions unpacked goes too.
@@ -48,6 +50,7 @@ Start-Sleep 2; Shot 'update-2'
 Until 'it opens again as 9.9.9' 180 { (Ask '/api/state').update.version -eq '9.9.9' }
 Start-Sleep 5; Shot 'update-3'
 Check (-not (Test-Path "$dir\app\server\old.mjs")) 'nothing of the old version is left'
+Check (Test-Path $lnk) 'it is still on the desktop'
 Check ((Get-ItemProperty $key).DisplayVersion -eq '9.9.9') 'Windows lists 9.9.9'
 Check ((Ask '/api/state').update.latest -eq '') 'there is nothing more to update'
 Check (Test-Path "$env:USERPROFILE\Documents\ShowcaseAI\Projects") 'projects are in Documents'

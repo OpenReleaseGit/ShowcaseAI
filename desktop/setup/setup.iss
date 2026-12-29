@@ -28,6 +28,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 DisableWelcomePage=yes
+DisableDirPage=no
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 WizardStyle=modern dynamic hidebevels
@@ -51,12 +52,10 @@ RestartApplications=no
 
 [Messages]
 SetupWindowTitle=ShowcaseAI Setup
+WizardSelectDir=Install ShowcaseAI
 SelectDirDesc=Choose a folder, or keep this one.
-SelectDirLabel3=ShowcaseAI will be installed here. Your projects and videos are kept in your Documents folder.
+SelectDirLabel3=Your projects and videos are kept in your Documents folder.
 SelectDirBrowseLabel=
-WizardSelectTasks=Shortcuts
-SelectTasksDesc=ShowcaseAI is always in the Start menu.
-SelectTasksLabel2=
 FinishedHeadingLabel=ShowcaseAI is installed
 FinishedLabelNoIcons=It looks for new versions by itself and tells you when there is one.
 FinishedLabel=It looks for new versions by itself and tells you when there is one.
@@ -81,6 +80,39 @@ Filename: "{app}\ShowcaseAI.exe"; Description: "Open ShowcaseAI"; Flags: nowait 
 
 [Code]
 const Window = 'Local\ShowcaseAI-window';
+
+{ One page asks everything: the folder, and this instead of a page of its own. }
+var Desktop: TNewCheckBox;
+
+procedure InitializeWizard;
+begin
+  Desktop := TNewCheckBox.Create(WizardForm);
+  Desktop.Parent := WizardForm.SelectDirPage;
+  Desktop.Left := WizardForm.DirEdit.Left;
+  Desktop.Top := WizardForm.DirEdit.Top + WizardForm.DirEdit.Height + ScaleY(16);
+  Desktop.Width := WizardForm.SelectDirPage.Width - Desktop.Left;
+  Desktop.Height := ScaleY(20);
+  Desktop.Caption := 'Put a shortcut on the &desktop';
+  Desktop.Checked := WizardIsTaskSelected('desktop');
+end;
+
+function ShouldSkipPage(Page: Integer): Boolean;
+begin
+  Result := Page = wpSelectTasks;
+end;
+
+procedure CurPageChanged(Page: Integer);
+begin
+  if Page = wpSelectDir then WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+end;
+
+{ An update keeps what was chosen the first time. }
+function NextButtonClick(Page: Integer): Boolean;
+begin
+  if (Page = wpSelectDir) and not WizardSilent then
+    if Desktop.Checked then WizardSelectTasks('desktop') else WizardSelectTasks('!desktop');
+  Result := True;
+end;
 
 { Someone may have picked a folder with things of their own in it. }
 function Ours: Boolean;
