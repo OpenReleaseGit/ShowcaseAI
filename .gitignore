@@ -9,3 +9,6 @@ desktop/payload.zip
 runtime/
 desktop/helper/bin/
 desktop/helper/obj/
+tests/winapp/bin/
+tests/winapp/obj/
+shots/

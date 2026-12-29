@@ -24,6 +24,10 @@ func main() {
 				return e
 			}
 			rel, _ := filepath.Rel(src, p)
+			// The voice engine brings itself for every system. Only one of them runs here.
+			if s := filepath.ToSlash(p); strings.Contains(s, "/onnxruntime-node/bin/") && !strings.Contains(s, "/win32/x64/") {
+				return nil
+			}
 			w, _ := z.Create(filepath.ToSlash(filepath.Join(dst, rel)))
 			f, e := os.Open(p)
 			if e != nil {

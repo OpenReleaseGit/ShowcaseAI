@@ -15,6 +15,8 @@ jobs:
         with: { node-version: 24 }
       - uses: actions/setup-go@v5
         with: { go-version-file: desktop/go.mod, cache-dependency-path: desktop/go.sum }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
       - run: sh desktop/build.sh
       - uses: actions/upload-artifact@v4
         with: { name: ShowcaseAI-windows-x64, path: dist/ShowcaseAI.exe }
@@ -34,14 +36,35 @@ jobs:
       - run: choco install ffmpeg --no-progress -y
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - run: dotnet build tests/winapp -c Release --nologo
       - run: npm test
+        env: { ONNXRUNTIME_NODE_INSTALL: skip }
       - run: Set-Content payload.zip x; go test -v .
         working-directory: desktop
       - run: ./tests/window.ps1 dist/ShowcaseAI.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: window, path: shots, if-no-files-found: ignore }
-  # The real thing: InkFrame Studio filmed on Windows with Edge and narrated by Voicebox. Only the AI is written down.
+  # Desktop programs: the helper built on its own, and an ordinary program run, used and filmed with it. Quick, so what
+  # goes wrong on the hidden desktop shows before the long jobs are done.
+  windows-desktop:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: choco install ffmpeg --no-progress -y
+      - run: npm ci --no-audit --no-fund
+        env: { ONNXRUNTIME_NODE_INSTALL: skip }
+      - run: npm run build
+      - run: dotnet build desktop/helper -c Release --nologo
+      - run: dotnet build tests/winapp -c Release --nologo
+      - run: node --test --test-reporter spec tests/windows.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: desktop, path: shots, if-no-files-found: ignore }
+  # The real thing: InkFrame Studio filmed on Windows with Edge and narrated by the built-in voice. Only the AI is written down.
   film:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -52,20 +75,18 @@ jobs:
       - run: choco install ffmpeg --no-progress -y
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - run: node tests/help/film.mjs tests/demo/inkframe.mjs voicebox=kokoro:am_michael
+      - run: node tests/help/film.mjs tests/demo/inkframe.mjs local=kokoro:am_michael
         env: { FILM_HOME: "${{ github.workspace }}/out" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: film
           if-no-files-found: ignore
-          path: |
-            out/docs/Videos
-            out/state/voicebox/voicebox.log
+          path: out/docs/Videos
   # What lands on main and passed on Windows becomes the download. A new "version" in package.json makes a new release.
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [windows-app, windows-test]
+    needs: [windows-app, windows-test, windows-desktop]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
