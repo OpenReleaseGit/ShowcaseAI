@@ -1,5 +1,5 @@
 // Stands in for OpenRouter when no account may be used: answers from a script, finds the buttons it was told to press on
-// the real screen, and speaks in tones or with a local voice. script: { read, plan, scenes: { title: [steps] }, write }.
+// the real screen, and speaks in tones or with a local voice. script: { read, learn, plan, scenes: { title: [steps] }, write }.
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { writeWav } from '../../shared/wave.js';
@@ -8,10 +8,11 @@ const tone = (text) => { const rate = 24000, n = Math.round(rate * Math.max(0.6,
 const speech = (text) => { try { return execFileSync('espeak-ng', ['-v', 'en-us', '-s', '165', '--stdout', text], { maxBuffer: 5e7 }); } catch { return tone(text); } };
 
 export async function brain(script, { voice = tone, port = 0 } = {}) {
-  const asked = [], at = {};
+  const asked = [], at = {}; // asked: ['chat', how the system prompt starts, the answer, everything that was sent]
   const answer = ({ messages }) => {
     const system = messages[0].content, last = messages.at(-1).content;
     if (/From a repo you work out/.test(system)) return script.read;
+    if (/^You study an app/.test(system)) return script.learn || { summary: 'It is used from its first page.', flows: [], terms: [], avoid: [] };
     if (/^You direct short product films/.test(system)) return script.plan;
     if (/^You operate an app/.test(system)) {
       const title = system.match(/Scene "(.+?)":/)[1], todo = script.scenes[title], i = (at[title] ??= 0); if (!todo || i >= todo.length) { at[title] = 0; return { steps: [], done: true }; }
@@ -29,7 +30,7 @@ export async function brain(script, { voice = tone, port = 0 } = {}) {
     if (req.url.includes('output_modalities=speech')) return json({ data: [{ id: 'test/voice', name: 'Test voice', supported_voices: ['one'] }] });
     if (req.url.startsWith('/models')) return json({ data: [{ id: 'openai/gpt-6-sol', name: 'Test', created: 1 }] });
     if (req.url.startsWith('/audio/speech')) { asked.push(['speech', b.input]); res.writeHead(200, { 'content-type': 'audio/wav' }); return res.end(voice(b.input)); }
-    try { const a = answer(b); asked.push(['chat', b.messages[0].content.slice(0, 40), a]); json({ choices: [{ message: { content: JSON.stringify(a) } }] }); } catch (e) { json({ error: { message: e.message } }, 400); }
+    try { const a = answer(b); asked.push(['chat', b.messages[0].content.slice(0, 40), a, b.messages]); json({ choices: [{ message: { content: JSON.stringify(a) } }] }); } catch (e) { json({ error: { message: e.message } }, 400); }
   });
   await new Promise((r) => server.listen(port, '127.0.0.1', r)); return { url: `http://127.0.0.1:${server.address().port}`, asked, speech, close: () => server.close() };
 }

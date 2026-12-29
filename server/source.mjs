@@ -74,7 +74,9 @@ export function walk(dir, max = 4000) {
   })(dir);
   return out;
 }
-const slurp = (dir, f, n) => { try { return statSync(join(dir, f)).size > 2e6 ? '' : readFileSync(join(dir, f), 'utf8').slice(0, n); } catch { return ''; } };
+// What looks like a key or a token. The same list guards the page, in eyes.js. Code that is read to the AI has them struck out.
+export const SECRET = /\b(sk-[\w-]{16,}|sk_(live|test)_\w{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|xox[abprs]-[\w-]{10,}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]+|glpat-[\w-]{16,})/;
+const slurp = (dir, f, n) => { try { return statSync(join(dir, f)).size > 2e6 ? '' : readFileSync(join(dir, f), 'utf8').slice(0, n).replace(new RegExp(SECRET, 'g'), '••••'); } catch { return ''; } };
 
 // What a person would open first to understand an app: its readme, how it is started, and the screens it has.
 export function digest(dir, room = 60000) {

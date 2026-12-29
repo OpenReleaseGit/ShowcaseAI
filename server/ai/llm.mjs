@@ -24,13 +24,18 @@ async function route(kind) {
     if (!c[id]?.on) continue;
     const list = id === 'chatgpt' ? (await chatgpt.models()).map((m) => ({ id: m.slug, name: m.displayName })) : await openrouter.models();
     const m = (want.provider === id && list.find((x) => x.id === want.model)) || choose(list, kind);
-    if (m) return { id, model: m.id, thinks: m.thinks };
+    if (m) return { id, model: m.id, thinks: m.thinks, sees: id === 'openrouter' && !!m.sees };
   }
   throw Object.assign(new Error('Connect ChatGPT or OpenRouter first.'), { status: 412, code: 'no_brain' });
 }
 
-async function ask1({ id, model, thinks }, { system, messages, signal, room }) {
+// Whether the AI that plans can look at pictures. ChatGPT sign-in cannot; an OpenRouter model says so itself.
+export const sees = async (kind = 'deep') => (await route(kind).catch(() => ({}))).sees === true;
+// Pictures go with the last thing said, for a model that can look at them.
+const shown = (messages, images) => (!images.length ? messages : messages.map((m, i) => (i < messages.length - 1 ? m : { ...m, content: [{ type: 'text', text: m.content }, ...images.map((x) => ({ type: 'image_url', image_url: { url: `data:${x.type};base64,${x.data}` } }))] })));
+async function ask1({ id, model, thinks, sees: eyes }, { system, messages, signal, room, images = [] }) {
   if (id === 'chatgpt') return (await chatgpt.respond({ model, instructions: system, input: messages, signal })).text;
+  if (eyes) messages = shown(messages, images);
   const r = await openrouter.call('/chat/completions', { signal, json: { model, max_tokens: room + (thinks ? 8000 : 0), ...(thinks ? { reasoning: { effort: 'low' } } : {}), messages: [{ role: 'system', content: system }, ...messages] } });
   return r.choices?.[0]?.message?.content || '';
 }
@@ -52,18 +57,20 @@ export function readJson(text) {
 const pause = (ms, signal) => new Promise((ok, no) => { const t = setTimeout(ok, ms); signal?.addEventListener('abort', () => { clearTimeout(t); no(signal.reason); }, { once: true }); });
 
 // check(answer) returns the cleaned answer, or throws with words the model can act on.
-export async function think({ kind = 'deep', system, messages, check = (x) => x, signal, room = 6000 }) {
+// messages may be a function of whether the model can see the pictures that go with it.
+export async function think({ kind = 'deep', system, messages, check = (x) => x, signal, room = 6000, images = [] }) {
+  let rt = await route(kind), last;
+  if (typeof messages === 'function') messages = messages(!!rt.sees && images.length > 0);
   if (typeof messages === 'string') messages = [{ role: 'user', content: messages }];
   const talk = [...messages], rules = `${system}\n\nReply with one JSON object and nothing else.`;
-  let rt = await route(kind), last;
   for (let i = 0; i < 4; i++) {
     signal?.throwIfAborted();
     let text;
-    try { text = await ask1(rt, { system: rules, messages: talk, signal, room }); }
+    try { text = await ask1(rt, { system: rules, messages: talk, signal, room, images }); }
     catch (e) {
       signal?.throwIfAborted(); last = e;
       // The plan is used up for now: the other account carries on when there is one.
-      if (rt.id === 'chatgpt' && (e.status === 429 || /usage_limit/.test(e.code || '')) && openrouter.keyOf()) { const m = choose(await openrouter.models(), kind); rt = { id: 'openrouter', model: m.id, thinks: m.thinks }; continue; }
+      if (rt.id === 'chatgpt' && (e.status === 429 || /usage_limit/.test(e.code || '')) && openrouter.keyOf()) { const m = choose(await openrouter.models(), kind); rt = { id: 'openrouter', model: m.id, thinks: m.thinks, sees: !!m.sees }; continue; }
       if (e.status && e.status < 500 && e.status !== 429 && e.status !== 408) throw e;
       await pause(1500 * 2 ** i, signal); continue;
     }

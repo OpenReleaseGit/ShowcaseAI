@@ -5,7 +5,7 @@ import { timeline } from '../../shared/timeline.js';
 import { draw, filmOf, mark, needs } from '../../shared/compose.js';
 import { frames } from './lib/frames.js';
 
-window.film = async (project) => { await Promise.all([480, 560, 600, 680, 740, 780].map((w) => document.fonts.load(`${w} 40px "Archivo Variable"`))); const pic = frames(project.id, 10); window.F = { film: filmOf(project, timeline(project), STYLES), pic, id: project.id }; return true; };
+window.film = async (project) => { await Promise.all([480, 560, 600, 680, 740, 780].map((w) => document.fonts.load(`${w} 40px "Archivo Variable"`))); const pic = frames(project.id, 10), film = filmOf(project, timeline(project), STYLES); if (film.bg.kind === 'image' && film.bg.image) film.art = await fetch(`/media/${project.id}/asset/${film.bg.image}`).then((r) => (r.ok ? r.blob() : null)).then((b) => b && createImageBitmap(b)).catch(() => null); window.F = { film, pic, id: project.id }; return true; };
 const toJpeg = (cv, q = 0.96) => new Promise((ok) => cv.toBlob(ok, 'image/jpeg', q));
 // Frames first..last-1 at fps, as one stream of pictures.
 window.make = async ({ W, H, fps, first, last, to }) => {

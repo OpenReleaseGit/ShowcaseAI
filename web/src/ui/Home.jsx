@@ -1,48 +1,37 @@
-import { useEffect, useRef, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
-import { LENGTHS, SIZES, STAGES, STYLES } from '../../../shared/options.js';
-import { ago, call, canThink, clock, go, openFilm, refresh, set, toast, useStore } from '../lib/api.js';
-import { Area, Ring, Switch } from './kit.jsx';
+// The studio's front page: every video, finished or on its way, and the way to a new one.
+import { Clapperboard, FileSearch, Film as FilmIcon, ListChecks, Plus, Settings2, Trash2, TriangleAlert, Wand2 } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { PRESETS, STAGES } from '../../../shared/options.js';
+import { ago, call, canThink, clock, compose, go, openFilm, refresh, set, useStore } from '../lib/api.js';
+import { Btn, Chip, Empty, IconBtn, Notice } from './kit.jsx';
 
-const KIND = { repo: 'Repo', folder: 'Folder', url: 'Running app' };
+const KIND = { repo: 'GitHub repo', folder: 'Local project', url: 'Web app' };
 export default function Home() {
-  const projects = useStore((s) => s.projects), account = useStore((s) => s.account), voice = useStore((s) => s.voice), last = useStore((s) => s.last), busy = useStore((s) => s.busy);
-  const [text, setText] = useState(''), [src, setSrc] = useState(null), [b, setB] = useState(() => ({ ...last, context: '', audience: '', must: '', signin: '' })), [more, setMore] = useState(false), [sending, setSending] = useState(false), input = useRef(null);
-  const put = (k) => (v) => setB((x) => ({ ...x, [k]: v })), set1 = !canThink(account), set2 = !voice?.ready;
-  useEffect(() => { setSrc(null); if (text.trim().length < 4) return; let on = true; const t = setTimeout(() => call('/api/source', 'POST', { text }).then((r) => on && setSrc(r), (e) => on && setSrc({ error: e.message })), 220); return () => { on = false; clearTimeout(t); }; }, [text]);
-  useEffect(() => { input.current?.focus({ preventScroll: true }); }, []);
-  const make = async () => {
-    if (set1 || set2) return set({ sheet: 'setup' }); if (!src || src.error) { input.current.focus(); return toast(src?.error || 'Paste a repo address first.', 'bad'); }
-    setSending(true); const p = await go(() => call('/api/projects', 'POST', { source: text, brief: b })); setSending(false); if (p) openFilm(p.id);
-  };
-  const ok = src && !src.error, connect = set1 || set2;
-  return <div className="home">
-    <section className="ask">
-      <div className="ask-l">
-        <label className="source"><span className="sr">Repo, folder or web address</span><input ref={input} style={{ '--n': Math.max(20, text.length) }} value={text} spellCheck={false} autoComplete="off" placeholder="github.com/you/your-app" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && make()} /><i className={ok ? 'ok' : ''} /></label>
-        <p className="source-n" aria-live="polite">{src?.error || (ok ? <><b>{src.name}</b> {KIND[src.kind]}</> : 'Paste a repo, a folder on this PC, or the address of a running app')}</p>
-        <Area className="notes" aria-label="Notes about the app" placeholder="What should people know about it?" value={b.context} onChange={put('context')} />
-        <button type="button" className={`more ${more ? 'on' : ''}`} aria-expanded={more} onClick={() => setMore(!more)}><Plus size={16} />Details</button>
-        <div className={`fold ${more ? 'on' : ''}`} inert={!more}><div>
-          <label className="f">Must show<Area placeholder="Drag and drop on the board, the dark theme" value={b.must} onChange={put('must')} /></label><label className="f">Who is watching<Area placeholder="Freelance designers" value={b.audience} onChange={put('audience')} /></label>
-          <label className="f">Demo sign-in<Area placeholder="demo@example.com / demo1234" value={b.signin} onChange={put('signin')} /><small>Use a demo account. The AI you connected reads this.</small></label><Switch on={b.ask} onChange={put('ask')} note="See the commands and the scenes first">Ask me before running and filming</Switch>
-        </div></div>
-      </div>
-      <button type="button" className={`shutter ${ok ? 'ready' : ''} ${sending ? 'busy' : ''}`} disabled={sending} onClick={make}><Blades /><span>{connect ? 'Connect' : 'Film it'}</span></button>
-    </section>
-    <section className="barrel">
-      <Ring label="Style" value={b.style} onChange={put('style')} options={Object.entries(STYLES).map(([k, s]) => [k, s.name, s.line])} />
-      <Ring label="Length" value={String(b.length)} onChange={(v) => put('length')(+v)} options={Object.entries(LENGTHS)} />
-      <Ring label="Quality" value={String(b.size)} onChange={(v) => put('size')(+v)} options={Object.keys(SIZES).map((k) => [k, k === '2160' ? '4K' : `${k}p`])} />
-    </section>
-    {busy && <p className="wait dim">Another film is being made. This one waits its turn.</p>}
-    {!!projects.length && <section className="shelf"><h2>Films</h2><ul>{projects.map((p, i) => <Row key={p.id} p={p} i={i} />)}</ul></section>}
+  const projects = useStore((s) => s.projects), account = useStore((s) => s.account), voice = useStore((s) => s.voice);
+  const missing = [!canThink(account) && 'an AI', !voice?.ready && 'a narrator voice'].filter(Boolean);
+  return <div className="page home">
+    <header className="page-h"><div><h1>Projects</h1><p>Demo videos of your apps, planned, filmed and narrated by AI, finished by you.</p></div>{projects.length > 0 && <Btn kind="pri" onClick={compose}><Plus size={18} />New video</Btn>}</header>
+    {missing.length > 0 && <Notice kind="warn" icon={<TriangleAlert size={18} />} action={<Btn onClick={() => set({ sheet: 'setup' })}><Settings2 size={16} />Open settings</Btn>}><b>Connect {missing.join(' and ')} first.</b> The studio needs {missing.length > 1 ? 'them' : 'it'} to plan and voice a video.</Notice>}
+    {projects.length ? <ul className="grid">{projects.map((p) => <Card key={p.id} p={p} />)}</ul> : <>
+      <Empty icon={<Clapperboard size={28} />} title="No videos yet" action={<Btn kind="pri" size="lg" onClick={compose}><Plus size={18} />Create your first video</Btn>}>Point the studio at an app: a web address, a GitHub repo or a project on this computer. It learns how the app works, plans a demo, films it and hands you the cut to edit.</Empty>
+      <ol className="how" aria-label="How it works">
+        <li><FileSearch size={20} aria-hidden="true" /><b>1. Add your app</b><span>Give it the app and, if you have them, its docs. The studio reads both before it plans.</span></li>
+        <li><ListChecks size={20} aria-hidden="true" /><b>2. Review the plan</b><span>Say what the video is for and where it goes. Edit the scenes before anything is filmed.</span></li>
+        <li><Wand2 size={20} aria-hidden="true" /><b>3. Edit and export</b><span>Change the script, camera, captions and background, then render for your platform.</span></li>
+      </ol>
+    </>}
   </div>;
 }
-// The iris inside the button: closed until there is something to film, and it snaps shut on the click.
-const Blades = () => <svg viewBox="-50 -50 100 100" aria-hidden="true">{['M0 0H90V-90H0z', 'M0 0H90'].map((d) => Array.from({ length: 7 }, (_, i) => <g key={d + i} transform={`rotate(${(i * 360) / 7})`}><path d={d} /></g>))}</svg>;
-function Row({ p, i }) {
-  const [sure, setSure] = useState(false), at = STAGES.findIndex(([k]) => k === p.stage), says = { done: p.film ? clock(p.film.dur) : 'Ready to render', working: STAGES[at]?.[1], ask: 'Waiting for you', failed: 'Needs a look', stopped: 'Paused', new: 'Up next' }[p.state];
-  useEffect(() => { if (sure) { const t = setTimeout(() => setSure(false), 3000); return () => clearTimeout(t); } }, [sure]);
-  return <li style={{ '--i': i }}><button type="button" className="film-o" onClick={() => openFilm(p.id)}><span className="cover">{p.cover && <img src={`/media/${p.id}/cover?t=${p.updated}`} alt="" loading="lazy" />}</span><b>{p.name}</b><em className={p.state}>{says}</em><small>{ago(p.updated)}</small></button><button type="button" className={`icon del ${sure ? 'sure' : ''}`} aria-label={sure ? `Delete ${p.name} for good` : `Delete ${p.name}`} onClick={async () => { if (!sure) return setSure(true); await go(() => call(`/api/projects/${p.id}`, 'DELETE')); go(refresh); }}>{sure ? 'Delete' : <Trash2 size={16} />}</button></li>;
+const SAYS = { working: 'In progress', ask: 'Needs you', failed: 'Needs a look', stopped: 'Paused', new: 'Queued' }, TONE = { working: 'live', ask: 'warn', failed: 'bad', done: 'ok' };
+function Card({ p }) {
+  const [sure, setSure] = useState(false), stage = STAGES.find(([k]) => k === p.stage)?.[1], state = p.state === 'done' ? (p.film ? clock(p.film.dur) : 'Ready to render') : p.state === 'working' ? `${stage}…` : SAYS[p.state];
+  useEffect(() => { if (sure) { const t = setTimeout(() => setSure(false), 3500); return () => clearTimeout(t); } }, [sure]);
+  const remove = async () => { if (!sure) return setSure(true); await go(() => call(`/api/projects/${p.id}`, 'DELETE')); go(refresh); };
+  return <li className="card">
+    <button type="button" className="card-o" onClick={() => openFilm(p.id)} aria-label={`Open ${p.name}, ${state}`}>
+      <span className="card-c">{p.cover ? <img src={`/media/${p.id}/cover?t=${p.updated}`} alt="" loading="lazy" /> : <FilmIcon size={28} aria-hidden="true" />}<Chip kind={TONE[p.state] || ''}>{state}</Chip></span>
+      <span className="card-t"><b>{p.name}</b><small>{PRESETS[p.brief?.preset]?.name || 'Custom'} · {p.brief?.aspect} · {KIND[p.source?.kind] || 'App'}</small><small>{ago(p.updated)}</small></span>
+    </button>
+    {sure ? <Btn kind="danger" size="sm" className="card-d" onClick={remove}>Delete for good</Btn> : <IconBtn className="card-d" label={`Delete ${p.name}`} onClick={remove}><Trash2 size={16} /></IconBtn>}
+  </li>;
 }
