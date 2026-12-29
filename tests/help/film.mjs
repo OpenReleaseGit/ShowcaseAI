@@ -19,7 +19,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { default: script } = await import(pathToFileURL(resolve(process.argv[2]))), [provider = 'openrouter', id = 'kokoro:am_michael'] = (process.argv[3] || '').split('=').filter(Boolean);
   const s = await studio(script, { voice: brain.speech, home: process.env.FILM_HOME, log: console.log }); let bad;
   try {
-    if (provider === 'voicebox') { console.log('Setting up Voicebox'); await s.call('/api/voice/setup', 'POST', {}); await s.call('/api/voice', 'PUT', { provider, voice: id }); } else await s.call('/api/voice', 'PUT', { provider: 'openrouter', model: 'test/voice', voice: 'one' });
+    if (provider === 'local') { console.log('Setting up the narrator'); await s.call('/api/voice/setup', 'POST', {}); await s.call('/api/voice', 'PUT', { provider, voice: id }); } else await s.call('/api/voice', 'PUT', { provider: 'openrouter', model: 'test/voice', voice: 'one' });
     const p = await s.call('/api/projects', 'POST', { source: script.source, brief: { ...script.brief, ...JSON.parse(process.env.FILM_BRIEF || '{}') } }), done = await s.until(p.id);
     console.log(done.state, done.film?.file || '', done.error ? `${done.error.text}\n${done.error.tail || ''}` : ''); console.log(done.report?.map((r) => `${r.ok ? 'ok ' : 'BAD'} ${r.text}`).join('\n')); bad = done.state === 'done' ? 0 : 1;
   } finally { await s.close(); } process.exit(bad);

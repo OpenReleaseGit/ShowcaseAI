@@ -3,7 +3,7 @@ export default {
   source: 'https://github.com/zodyking/Inkframe-Studio',
   brief: { style: 'professional', length: 60, ask: false },
   read: {
-    name: 'Inkframe Studio', tagline: 'Make anime and manga series from an idea', web: true, why: 'Builds the pages once, then runs its own small server.', missing: '',
+    name: 'Inkframe Studio', tagline: 'Make anime and manga series from an idea', ui: 'web', why: 'Builds the pages once, then runs its own small server.', missing: '',
     what: 'Inkframe Studio is an app for making anime and manga series. It keeps the cast, the world, the pages and the episodes of a series in one project.',
     run: { cwd: '', install: 'npm ci', build: 'npm run build', start: 'npm start', port: 8797, env: { INKFRAME_NO_OPEN: '1' } },
     features: [{ name: 'Characters', what: 'A wiki page and model sheet for everyone in the cast.' }, { name: 'Manga', what: 'Pages from storyboard to a reader that turns right to left.' }, { name: 'Anime', what: 'A timeline editor for episodes.' }],

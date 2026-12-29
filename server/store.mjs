@@ -53,11 +53,11 @@ export const Projects = {
     return readdirSync(PROJECTS).filter((d) => /^[0-9a-f]{12}$/.test(d)).map((id) => { try { return Projects.get(id); } catch { return null; } }).filter(Boolean).sort((a, b) => b.updated - a.updated);
   },
   get(id) {
-    if (!open.has(id)) { const p = load(join(dirOf(id), 'project.json')); if (!p) throw Object.assign(new Error('No such project'), { status: 404 }); p.brief = cleanBrief(p.brief); open.set(id, p); }
+    if (!open.has(id)) { const p = load(join(dirOf(id), 'project.json')); if (!p) throw Object.assign(new Error('No such project'), { status: 404 }); p.brief = cleanBrief(p.brief); if (p.stage === 'learn') p.stage = 'explore'; open.set(id, p); }
     return open.get(id);
   },
-  create({ source, brief }) {
-    const id = uid(), now = Date.now(), p = { id, name: source.name, source, brief: cleanBrief(brief), created: now, updated: now, stage: 'read', state: 'new', log: [], scenes: [] };
+  create({ source, brief, ...more }) {
+    const id = uid(), now = Date.now(), p = { ...more, id, name: source.name, source, brief: cleanBrief(brief), created: now, updated: now, stage: 'read', state: 'new', log: [], scenes: [] };
     mkdirSync(dirOf(id), { recursive: true }); open.set(id, p); Projects.save(p);
     return p;
   },

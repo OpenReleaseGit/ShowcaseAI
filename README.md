@@ -1,10 +1,10 @@
 <div align="center">
 
-<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/hero.webp" alt="ShowcaseAI: give it a repo, get a finished demo film. A lens opens onto an app being filmed." width="100%"></a>
+<a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/hero.webp" alt="ShowcaseAI: point it at an app, get a finished demo film. The editor with a film on its timeline." width="100%"></a>
 
 ### You built the app. Let it show itself.
 
-ShowcaseAI runs it, films it, writes the script, reads it out and cuts the film, all in one free Windows app.
+ShowcaseAI learns your app, films it, writes the script, reads it out and cuts the film. Web apps and Windows programs, in one free app.
 
 <a href="https://github.com/OpenReleaseGit/ShowcaseAI/releases/latest/download/ShowcaseAI.exe"><img src="docs/promo/download.webp" width="445" alt="Download for Windows"></a>
 
@@ -16,66 +16,74 @@ ShowcaseAI runs it, films it, writes the script, reads it out and cuts the film,
 
 ## This is what comes out
 
-<img src="docs/promo/demo.webp" alt="Clips from a demo film of Inkframe Studio: a title card, a character page, a manga reader and a close-up of a video timeline, with captions." width="100%">
+<img src="docs/promo/demo.webp" alt="Clips from a demo film: a title card, a pop-up filled in up close, the board in full, a calendar and a report." width="100%">
 
-**A 70-second film of [Inkframe Studio](https://github.com/zodyking/Inkframe-Studio),** filmed, edited and rendered by ShowcaseAI. The camera moves in on what matters, waiting is cut out, and the backdrop takes the app's own color.
-
-<br>
-
-## Start with an address
-
-<img src="docs/promo/setup.webp" alt="Typing a repo address opens the lens on the Film it button. Style, length and quality are chosen by turning rings." width="100%">
-
-**Paste a repo, a folder or a running app.** Add what people should know about it. Then turn the rings:
-
-- **Style:** professional, YouTube, launch trailer or tutorial. It changes the script, the pace and the camera.
-- **Length:** 30 seconds to 5 minutes.
-- **Quality:** 1080p, 1440p or 4K.
+**A 30-second film of a small planner,** explored, filmed, narrated and cut by ShowcaseAI. The camera goes close when a pop-up opens, something is typed or a number is being talked about. The rest of the time you see the whole window.
 
 <br>
 
-## Watch it being filmed
+## Web apps and Windows programs
 
-<img src="docs/promo/film.webp" alt="The filming room: a ring shows the step, a list says what was done, and the hidden browser is shown live." width="100%">
+Give it a GitHub repo, a project folder, a .zip, a web address or an **.exe**. You can also pick a program from your Start menu.
 
-**The app runs on a hidden screen, in a clean copy.** No notifications, no bookmarks, no desktop, none of your own files or accounts.
-
-- **You see the commands first** and say yes before anything runs. You can change the scenes too.
-- **It uses the app for real:** clicks, types, scrolls and waits for the result.
-- **Close-ups stay sharp,** because it films at 2880×1620.
+- **Programs run on a desktop of their own.** Windows can have more than one desktop. ShowcaseAI makes a hidden one, opens the program there, uses it and films it, while your screen, mouse and keyboard stay yours.
+- **Web apps run in a hidden browser,** filmed at 2880×1620, so close-ups stay sharp.
+- **Nothing of yours gets in.** No notifications, no bookmarks, no other windows.
 - **API keys are blurred** before they reach the picture.
 
 <br>
 
-## A script with no filler
+## One window, six steps
 
-**The narration is written after filming,** from what was really on screen. Every line is then checked against the footage. Lines like "seamless" and "game-changing" are thrown out.
+<img src="docs/promo/film.webp" alt="The recording step: the app is live in the middle, the steps are logged on the left, the scene's moves are on the right." width="100%">
 
-Your narrator speaks through [Voicebox](https://github.com/jamiepine/voicebox), free and on your PC. You can also pick an OpenRouter voice, or a voice of your own that you made in Voicebox.
+**Source, Explore, Storyboard, Record, Edit, Deliver.** The job moves from left to right, and you can go back to any step. Let it run by itself, or have it stop for you at the storyboard and at the cut.
 
 <br>
 
-## Change a line, not the whole film
+## It learns the app before it films it
 
-<img src="docs/promo/edit.webp" alt="The editor: the film ring is turned by hand, and a line of the script is rewritten." width="100%">
+<img src="docs/promo/setup.webp" alt="The map of an app: each screen is a picture, joined by lines to the screens it leads to." width="100%">
 
-- **Rewrite any line.** Only that line is recorded again, and the film retimes itself.
-- **Film one scene again** with a note, such as "open the calendar instead".
-- **Leave a scene out,** or change the style, captions and click sounds.
-- **What you see is what you get.** The preview and the final film are drawn by the same code.
-- **Ready to upload:** an MP4, a subtitle file and YouTube chapters.
+**Add an app once.** ShowcaseAI starts it and indexes it: every screen, button and pop-up, what each is for and where it leads. It writes down what deletes, sends, pays or signs out, and never presses it.
+
+**Make as many videos of it as you like.** The app stays in your library with its index and its recipes, such as how to create a task. Scenes are planned on that, so nothing is clicked to see what happens.
+
+**The app changes, and the index follows.** The next video checks the known screens and explores only what is new or different.
+
+<br>
+
+## Change the plan before it is filmed
+
+<img src="docs/promo/story.webp" alt="The storyboard: every click is marked on the screen it happens on, and listed on the right where it can be changed." width="100%">
+
+**Each move is marked on the screen it happens on.** Change what is typed, add a move, put the scenes in another order. What you see here is what gets recorded.
+
+<br>
+
+## Then cut it like a film
+
+<img src="docs/promo/edit.webp" alt="The editor: script on the left, monitor in the middle, clip settings on the right, and tracks for scenes, camera, actions and narration." width="100%">
+
+- **Rewrite any line.** Only that line is spoken again, and the film retimes itself.
+- **Point the camera.** Pick what is shown up close during a line, or leave it to the automatic camera.
+- **Take an action out,** move a scene, or record one scene again with a note.
+- **No filler.** The script is written after recording, from what was really on screen, and every line is checked against it.
+- **Length is an aim.** Ask for 60 seconds and you get about 60, not a story cut off mid-sentence.
+- **Ready to upload:** an MP4 in up to 4K, a subtitle file and YouTube chapters.
 
 <br>
 
 ## Bring the AI you already use
 
-The app is free. You pay only for the AI you use, through your ChatGPT plan or your OpenRouter account. One of the two is enough.
+The app is free. You pay only for the AI you use, through your ChatGPT plan or your OpenRouter account. One of the two is enough. **The narrator is built in:** twelve voices that run on your PC, with no account and no download.
 
 | | Planning and script | Narrator |
 |---|:---:|:---:|
 | ChatGPT (sign in with your plan) | ✓ | |
 | OpenRouter (one key for everything) | ✓ | ✓ |
-| [Voicebox](https://github.com/jamiepine/voicebox) (free, runs on your PC) | | ✓ |
+| Built in (free, runs on your PC) | | ✓ |
+| [Voicebox](https://github.com/jamiepine/voicebox) (optional, for voices you made) | | ✓ |
 
 ## Your work stays yours
 
@@ -89,7 +97,7 @@ The app is free. You pay only for the AI you use, through your ChatGPT plan or y
 <details>
 <summary><b>Which apps can it film?</b></summary>
 <br>
-Apps that open in a browser: web apps, dashboards, sites, and desktop apps that have a web interface. It can't film apps that only have a native window yet.
+Web apps, sites and dashboards, and Windows programs: Electron and WebView2 apps, and most classic ones that Windows' own accessibility tools can read. A program has to run without administrator rights. Installers and Microsoft Store apps can't be filmed; point to the installed program instead. Some programs draw straight to the graphics card, such as games, and show nothing on a hidden desktop. ShowcaseAI then asks if it may use your screen while it records.
 </details>
 
 <details>
@@ -101,13 +109,13 @@ Only run code you trust. The clean copy keeps your personal files and keys out o
 <details>
 <summary><b>My app needs a login. What do I do?</b></summary>
 <br>
-Open <b>Details</b> and fill in a demo sign-in. Use a demo account, because the AI you connected reads it.
+Turn on <b>Let me set up the app first</b> and sign in yourself before anything is filmed. Or fill in a demo sign-in: use a demo account, because the AI you connected reads it.
 </details>
 
 <details>
 <summary><b>What does my PC need?</b></summary>
 <br>
-Windows 10 or 11 with Microsoft Edge or Google Chrome. Voicebox needs 4 GB of free space. Some repos need their own tools, such as Python or Docker; projects that use Node need nothing extra.
+Windows 10 or 11 with Microsoft Edge or Google Chrome. Some repos need their own tools, such as Python or Docker; projects that use Node need nothing extra.
 </details>
 
 <details>
@@ -149,11 +157,15 @@ You need Node 22.16 or newer, FFmpeg, and Edge, Chrome or Chromium. `npm run dev
 
 - `server/studio.mjs`: the steps from address to film. Each one saves its result, so a film can stop and go on.
 - `server/director.mjs`: everything the AI is asked, and how its answers are checked.
-- `server/camera.mjs`, `server/eyes.js`: the hidden browser, the recorder and the hands that use the app.
+- `server/atlas.mjs`: the explorer, and the index it writes for the AI: one line for each screen, and the detail only of the screens a film needs.
+- `server/library.mjs`: the apps, each with its index, recipes and start commands. Kept with the projects.
+- `server/recorder.mjs`: what every recording has in common. `server/camera.mjs`, `server/eyes.js`: web pages in a hidden browser.
+- `server/stage.mjs`, `desktop/helper/`: programs on a hidden Windows desktop (C#, UI Automation, PrintWindow).
+- `server/voice/`: the built-in narrator (Kokoro), Voicebox and OpenRouter voices.
 - `server/workspace.mjs`: the clean copy the app runs in.
 - `shared/timeline.js`: turns takes and spoken lines into a film. A pure function, so every edit retimes itself.
 - `shared/compose.js`: draws one moment of the film, for the preview and the render.
-- `web/`: React UI.
+- `web/`: the workspace, in React.
 - `desktop/`: Windows shell (Go + WebView2).
 
 Override the films folder with `SHOWCASE_HOME`.
@@ -165,6 +177,6 @@ Override the films folder with `SHOWCASE_HOME`.
 
 <br>
 
-ChatGPT sign-in uses OpenAI's Sign-in with ChatGPT DevKit (`server/vendor/chatgpt-devkit`), licensed for **noncommercial use only**. Remove that folder before any commercial release; the rest of the app keeps working. Other notices are in [`notices`](notices/THIRD-PARTY.txt).
+ChatGPT sign-in uses OpenAI's Sign-in with ChatGPT DevKit (`server/vendor/chatgpt-devkit`), licensed for **noncommercial use only**. Remove that folder before any commercial release; the rest of the app keeps working. The built-in narrator turns words into sounds with eSpeak NG, which is under the **GPL 3**. Other notices are in [`notices`](notices/THIRD-PARTY.txt).
 
 </details>

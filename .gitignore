@@ -6,3 +6,9 @@ desktop/runtime/
 desktop/payload.zip
 *.log
 .env
+runtime/
+desktop/helper/bin/
+desktop/helper/obj/
+tests/winapp/bin/
+tests/winapp/obj/
+shots/

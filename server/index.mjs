@@ -10,9 +10,11 @@ import { connections } from './ai/llm.mjs';
 import * as openrouter from './ai/openrouter.mjs';
 import { reveal, visit } from './browse.mjs';
 import { cleanRun } from './director.mjs';
-import { IMAGE_MOST, INBOX, adopt, assetsOf, keepImage, keepZip, pickFolder } from './files.mjs';
+import { IMAGE_MOST, INBOX, adopt, assetsOf, keepImage, keepZip, pickFolder, pickProgram } from './files.mjs';
+import * as library from './library.mjs';
 import { announce, receive } from './render.mjs';
 import { parse } from './source.mjs';
+import { canStage, installed } from './stage.mjs';
 import { Projects, Secrets, Settings, dirOf, tell, watch } from './store.mjs';
 import * as studio from './studio.mjs';
 import * as voice from './voice/index.mjs';
@@ -40,25 +42,36 @@ function file(req, res, path, cache = 'no-store') {
 // raw: the handler reads what was sent by itself, because it is a file and not JSON.
 const routes = [], on = (m, p, h, raw) => routes.push([m, new RegExp(`^${p.replace(/:(\w+)/g, '(?<$1>[\\w-]+)')}$`), h, raw]);
 const card = (p) => ({ id: p.id, name: p.name, state: p.state, stage: p.stage, updated: p.updated, source: p.source, film: p.film ? { dur: p.film.dur, at: p.film.at } : null, cover: !!studio.cover(p), colors: p.app?.colors, brief: { preset: p.brief.preset, aspect: p.brief.aspect, intent: p.brief.intent, length: p.brief.length } });
-const full = (p) => { const { tour, ...rest } = p; return { ...rest, fresh: !!p.film && !!p.script && p.film.of === studio.mark(p) && existsSync(p.film.file) }; };
+const full = (p) => { const { tour, ...rest } = p, app = p.kind === 'app' ? p : library.find(p.source); return { ...(p.kind === 'app' ? { videos: library.films(p).map(card) } : { library: app?.id }), ...rest, fresh: !!p.film && !!p.script && p.film.of === studio.mark(p) && existsSync(p.film.file) }; };
+// An app as the library shows it.
+const shelf = (a) => ({ id: a.id, name: a.name, what: a.app?.tagline || a.app?.what || '', state: a.state, stage: a.stage, source: a.source, atlas: a.atlas, indexed: a.indexed, recipes: a.know?.flows.length || 0, videos: library.films(a).length, updated: a.updated });
 const account = async () => ({ ...(await connections()), brain: Settings.get('brain', {}) });
 
-on('GET', '/api/state', async () => ({ projects: Projects.list().map(card), account: await account(), voice: await voice.status(), last: cleanBrief(Settings.get('last', {})), busy: studio.busy(), theme: Settings.get('theme', '') }));
+on('GET', '/api/state', async () => ({ projects: Projects.list().filter((p) => p.kind !== 'app').map(card), apps: library.all().map(shelf), account: await account(), voice: await voice.status(), last: cleanBrief(Settings.get('last', {})), busy: studio.busy(), desk: canStage(), theme: Settings.get('theme', '') }));
 on('POST', '/api/source', ({ b }) => parse(b.text));
-on('POST', '/api/projects', ({ b }) => { const p = Projects.create({ source: parse(b.source), brief: b.brief }); adopt(p.id, p.brief); Projects.save(p); Settings.set('last', sticky(p.brief)); if (!studio.busy()) studio.go(p.id, 'read'); return full(p); });
+// Puts an app in the library and starts to index it. One that is there already is opened as it is.
+on('POST', '/api/apps', ({ b }) => { const source = parse(b.source), was = library.find(source), a = library.ensure(source, b.brief); if (!was && b.name) a.name = String(b.name).slice(0, 60); if (was && b.brief) a.brief = cleanBrief({ ...a.brief, ...b.brief }); Projects.save(a); if (b.index && a.state === 'draft') { if (studio.busy()) a.state = 'new'; else studio.go(a.id, 'read'); Projects.save(a); } return { ...full(a), known: !!was }; });
+on('POST', '/api/apps/:id/videos', ({ p }) => { const a = Projects.get(p.id); if (a.kind !== 'app') throw oops('No such app', 404); const s = library.starter(a), x = Projects.create({ ...s.more, source: a.source, brief: { ...cleanBrief(Settings.get('last', {})), ...Object.fromEntries(['context', 'docs', 'signin', 'audience', 'setup', 'own'].map((k) => [k, s.brief[k]])) } }); if (x.brief.bg === 'image') x.brief.bg = 'auto'; x.name = a.name; x.state = 'draft'; if (a.atlas) { library.lend(a, 'wide', x); x.atlas = a.atlas; } if (a.know) x.know = structuredClone(a.know); Projects.save(x); return full(x); });
+on('POST', '/api/projects/:id/enough', ({ p }) => { studio.enough(p.id); });
+on('POST', '/api/projects', ({ b }) => { const p = Projects.create({ source: parse(b.source), brief: b.brief }); adopt(p.id, p.brief); if (b.name) p.name = String(b.name).slice(0, 60); if (b.draft) p.state = 'draft'; Projects.save(p); if (!b.draft) { Settings.set('last', sticky(p.brief)); if (!studio.busy()) studio.go(p.id, 'read'); } return full(p); });
 // Files the person hands over: a picture for a step of the outline or for the backdrop, the app as a zip, or a folder
 // they point to in the computer's own dialog.
 on('POST', '/api/assets', async ({ req }) => ({ file: keepImage(await blob(req, IMAGE_MOST)) }), true);
 on('POST', '/api/projects/:id/assets', async ({ p, req }) => { Projects.get(p.id); return { file: keepImage(await blob(req, IMAGE_MOST), assetsOf(p.id)) }; }, true);
 on('POST', '/api/upload', async ({ req, u }) => { const r = await keepZip(req, u.searchParams.get('name') || ''); return { ...parse(r.path), name: r.name, path: r.path }; }, true);
 on('POST', '/api/folder', async () => { const path = await pickFolder(); if (path == null) throw oops('This computer has no folder dialog to offer. Type or paste the path of the folder instead.', 501); return { path }; });
+// The programs in the Start menu, and the computer's own dialog for one that isn't there.
+on('GET', '/api/programs', () => ({ can: canStage(), programs: canStage() ? installed() : [] }));
+on('POST', '/api/program', async () => { const path = await pickProgram(); if (path == null) throw oops('This computer has no file dialog to offer. Paste the path of the program instead.', 501); return { path }; });
 on('GET', '/api/projects/:id', ({ p }) => full(Projects.get(p.id)));
-on('DELETE', '/api/projects/:id', async ({ p }) => { await studio.stop(p.id); Projects.remove(p.id); });
+// Films keep their own copy of what they need, so an app can leave the library without them.
+on('DELETE', '/api/projects/:id', async ({ p }) => { await studio.stop(p.id); studio.forget(p.id); Projects.remove(p.id); });
 on('POST', '/api/projects/:id/go', async ({ p, b }) => {
   const x = Projects.get(p.id); if (studio.busy()) throw oops('Another film is being made. Wait for it, or stop it first.', 409);
   if (b.ready) await studio.ready(p.id);
   if (b.run) x.app.run = cleanRun(b.run);
-  if (Array.isArray(b.scenes)) { if (!b.scenes.length) throw oops('Keep at least one scene.'); x.scenes = b.scenes.slice(0, 16).map((s) => { const was = x.scenes.find((o) => o.id === s.id); return { ...(was || { id: Math.random().toString(16).slice(2, 14).padEnd(12, '0'), path: '' }), title: String(s.title || 'Scene').slice(0, 48), goal: String(s.goal || '').slice(0, 900), why: was?.why || '' }; }).filter((s) => s.goal.trim()); }
+  if (Array.isArray(b.scenes)) studio.board(p.id, b.scenes);
+  if (b.front) x.front = true; if (x.state === 'draft' && x.kind !== 'app') Settings.set('last', sticky(x.brief)); if (b.remap) x.brief.remap = true;
   return full(studio.go(p.id, b.from));
 });
 on('POST', '/api/projects/:id/stop', async ({ p }) => { await studio.stop(p.id); return full(Projects.get(p.id)); });
@@ -68,10 +81,13 @@ on('POST', '/api/projects/:id/hand', async ({ p, b }) => { await studio.hand(p.i
 // Words and titles, one at a time. at: "open", "close" or "scene.beat".
 on('PUT', '/api/projects/:id/line', ({ p, b }) => {
   const x = Projects.get(p.id), s = x.script; if (!s) throw oops('There is no script yet.'); if (studio.busy() === p.id) throw oops('Wait until this step is done.', 409); const t = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
-  if (b.at === 'open' || b.at === 'close') { for (const [k, n] of [['title', 40], ['line', 80], ['say', 400]]) if (b[k] != null) s[b.at][k] = t(b[k], n); if (b.say != null) s[b.at].voice = null; } else { const [i, j] = String(b.at).split('.').map(Number), sc = s.scenes[i]; if (!sc) throw oops('No such line'); if (b.title != null) sc.title = t(b.title, 48); if (b.say != null) { if (!sc.beats[j]) throw oops('No such line'); const say = t(b.say, 600); if (!say) throw oops('A line needs words. Switch the scene off to leave it out.'); sc.beats[j].say = say; sc.beats[j].voice = null; } }
+  if (b.at === 'open' || b.at === 'close') { for (const [k, n] of [['title', 40], ['line', 80], ['say', 400]]) if (b[k] != null) s[b.at][k] = t(b[k], n); if (b.say != null) s[b.at].voice = null; } else { const [i, j] = String(b.at).split('.').map(Number), sc = s.scenes[i]; if (!sc) throw oops('No such line'); if (b.title != null) sc.title = t(b.title, 48); if (b.say != null) { if (!sc.beats[j]) throw oops('No such line'); const say = t(b.say, 600); if (!say) throw oops('A line needs words. Switch the scene off to leave it out.'); sc.beats[j].say = say; sc.beats[j].voice = null; } if (b.look != null) { if (!sc.beats[j]) throw oops('No such line'); sc.beats[j].look = t(b.look, 80); } }
   return full(Projects.save(x));
 });
 on('PUT', '/api/projects/:id/scene/:scene', ({ p, b }) => { const x = Projects.get(p.id), s = x.scenes.find((k) => k.id === p.scene); if (!s) throw oops('No such scene', 404); if (b.off && x.scenes.filter((k) => !k.off).length < 2) throw oops('A film needs at least one scene.'); s.off = !!b.off; return full(Projects.save(x)); });
+on('PUT', '/api/projects/:id/scenes', ({ p, b }) => full(studio.board(p.id, b.scenes)));
+on('PUT', '/api/projects/:id/scene/:scene/step', ({ p, b }) => full(studio.trim(p.id, p.scene, +b.n, b.keep)));
+on('GET', '/api/projects/:id/atlas', ({ p }) => studio.atlasOf(Projects.get(p.id)) || { screens: [], edges: [], dead: [], lessons: [] });
 on('POST', '/api/projects/:id/scene/:scene/again', ({ p, b }) => full(studio.reshoot(p.id, p.scene, b.note, !!b.ready)));
 on('POST', '/api/projects/:id/voice', ({ p }) => full(studio.revoice(p.id)));
 on('POST', '/api/projects/:id/reveal', ({ p }) => { const f = Projects.get(p.id).film?.file; if (!f || !existsSync(f)) throw oops('The file has been moved or deleted. Render it again.', 404); reveal(f); });
@@ -87,8 +103,8 @@ on('PUT', '/api/brain', async ({ b }) => { Settings.set('brain', ['chatgpt', 'op
 on('PUT', '/api/theme', ({ b }) => { Settings.set('theme', ['light', 'dark'].includes(b.theme) ? b.theme : null); });
 
 on('GET', '/api/voice', async () => ({ ...(await voice.status()), choices: await voice.choices(), sayings: Settings.get('sayings', '') }));
-on('PUT', '/api/voice', async ({ b }) => { if (b.sayings != null) Settings.set('sayings', String(b.sayings).slice(0, 4000)); if (b.provider) Settings.set('voice', { provider: b.provider === 'openrouter' ? 'openrouter' : 'voicebox', voice: String(b.voice || ''), ...(b.model ? { model: String(b.model) } : {}) }); return voice.status(); });
-on('POST', '/api/voice/setup', async () => { await voicebox.setup({ note: (text, part) => tell('voice', { text, part }) }); return voice.status(); });
+on('PUT', '/api/voice', async ({ b }) => { if (b.sayings != null) Settings.set('sayings', String(b.sayings).slice(0, 4000)); if (b.provider) Settings.set('voice', { provider: b.provider === 'openrouter' ? 'openrouter' : 'local', voice: String(b.voice || ''), speed: Math.min(1.3, Math.max(0.75, +b.speed || 1)), ...(b.model ? { model: String(b.model) } : {}) }); return voice.status(); });
+on('POST', '/api/voice/setup', async ({ b }) => { const say = { note: (text, part) => tell('voice', { text, part }) }; if (b.what === 'voicebox') await voicebox.setup(say); else await voice.setup(say); return voice.status(); });
 on('GET', '/api/voice/sample', async ({ res }) => { const b = await voice.sample(); res.writeHead(200, { 'content-type': 'audio/wav', 'cache-control': 'no-store' }); res.end(b); return false; });
 const LINKS = { voicebox: 'https://github.com/jamiepine/voicebox/releases/latest', credits: 'https://openrouter.ai/settings/credits', chatgpt: 'https://chatgpt.com/settings/usage' };
 on('POST', '/api/visit/:to', ({ p }) => { if (LINKS[p.to]) visit(LINKS[p.to]); });
@@ -105,7 +121,7 @@ const server = createServer(async (req, res) => {
     if (path === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); res.write(':\n\n'); const off = watch((type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify(type === 'project' ? full(data) : data)}\n\n`)), beat = setInterval(() => res.write(':\n\n'), 20e3); return req.on('close', () => { off(); clearInterval(beat); }); }
     if (path === '/live') { const gone = new AbortController(); res.on('close', () => gone.abort()); const x = await studio.live(+u.searchParams.get('after') || 0, gone.signal); if (gone.signal.aborted) return; if (!x) { res.writeHead(204); return res.end(); } res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'x-seq': String(x.seq) }); return res.end(x.buf); }
     if ((m = /^\/render\/([\w-]+)$/.exec(path)) && req.method === 'POST') { announce(m[1], +u.searchParams.get('n')); await receive(m[1], req); return send(res, 200, {}); }
-    if ((m = /^\/media\/([0-9a-f]{12})\/(take\/[0-9a-f]{12}\/\d+\.jpg|voice\/[0-9a-f]{20}\.wav|asset\/[0-9a-f]{12}\.(?:jpg|png|webp))$/.exec(path))) return file(req, res, join(dirOf(m[1]), m[2]), !m[2].startsWith('take') || u.searchParams.get('v') ? 'private, max-age=31536000, immutable' : 'no-store');
+    if ((m = /^\/media\/([0-9a-f]{12})\/(take\/[0-9a-f]{12}\/\d+\.jpg|voice\/[0-9a-f]{20}\.wav|map\/S\d+\.jpg|asset\/[0-9a-f]{12}\.(?:jpg|png|webp))$/.exec(path))) return file(req, res, join(dirOf(m[1]), m[2]), !/^(take|map)/.test(m[2]) || u.searchParams.get('v') ? 'private, max-age=31536000, immutable' : 'no-store');
     if ((m = /^\/media\/inbox\/([0-9a-f]{12}\.(?:jpg|png|webp))$/.exec(path))) return file(req, res, join(INBOX, m[1]), 'private, max-age=31536000, immutable');
     if ((m = /^\/media\/([0-9a-f]{12})\/cover$/.exec(path))) return file(req, res, studio.cover(Projects.get(m[1])) || '', 'no-cache');
     if ((m = /^\/film\/([0-9a-f]{12})$/.exec(path))) return file(req, res, Projects.get(m[1]).film?.file || '');
@@ -115,6 +131,7 @@ const server = createServer(async (req, res) => {
   } catch (e) { if (!e.status && e.name !== 'AbortError') console.error(e); if (!res.headersSent) send(res, e.status >= 400 && e.status < 500 ? e.status : 500, { error: e.message, code: e.code }); else res.end(); }
 });
 
+library.adopt();
 // A film that was being made when the app closed can be picked up again.
 for (const p of Projects.list()) if (p.state === 'working' || p.state === 'ask') { if (p.state === 'working') { p.state = 'stopped'; Projects.save(p); } }
 server.requestTimeout = 0;
@@ -123,7 +140,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!process.env.SHOWCASE_DESKTOP && !process.env.SHOWCASE_NO_OPEN) visit(`${base}/?key=${TOKEN}`);
 });
 let leaving = false;
-async function leave() { if (leaving) return; leaving = true; setTimeout(() => process.exit(0), 6000).unref(); await Promise.allSettled([studio.closeAll(), voicebox.stop()]); process.exit(0); }
+async function leave() { if (leaving) return; leaving = true; setTimeout(() => process.exit(0), 6000).unref(); await Promise.allSettled([studio.closeAll(), voice.stop()]); process.exit(0); }
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, leave);
 // The desktop window holds this pipe open. When it closes, so does everything else.
 if (process.env.SHOWCASE_DESKTOP) { process.stdin.resume(); process.stdin.on('end', leave); process.stdin.on('error', leave); }

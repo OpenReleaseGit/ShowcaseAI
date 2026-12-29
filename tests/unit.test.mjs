@@ -86,13 +86,36 @@ test('an outline is a short list of steps', () => {
   assert.equal(o.length, 12); assert.deepEqual(o.slice(0, 3), [{ text: 'Go to the main page' }, { text: '', image: 'abcdef012345.png' }, { text: 'x' }]); assert.deepEqual(cleanOutline('no'), []);
   const kept = sticky(cleanBrief({ story: 'secret plan', signin: 'a / b', docs: 'https://x.y', outline: [{ text: 'a' }], setup: true, capStyle: 'pop' })); assert.equal(kept.capStyle, 'pop'); for (const k of ['story', 'signin', 'docs', 'outline', 'setup', 'context', 'bgImage']) assert.equal(k in kept, false, k);
 });
-test('the camera follows the pointer, as much as the person wants', () => {
+test('the camera follows the pointer only while something is dragged', () => {
   assert.equal(cameraOf({ style: 'professional', zoom: false }).zoom, 1); assert.equal(cameraOf({ style: 'professional', intensity: 0 }).zoom, 1); assert.ok(cameraOf({ style: 'professional', intensity: 100 }).zoom > cameraOf({ style: 'professional', intensity: 50 }).zoom);
   const still = film('professional'); still.brief = cleanBrief({ zoom: false }); assert.ok(timeline(still).segs.filter((g) => g.kind === 'scene').every((g) => g.cam.every((c) => c.z === 1)));
-  const seg = { size: [1440, 810], follow: true, cam: [{ from: 0, to: 0, x: 400, y: 300, z: 2 }], clips: [{ at: 0, dur: 5000, a: 0, b: 5000 }] }, far = { cursor: [[0, 700, 300], [5000, 700, 300]] }, v = viewAt(seg, far, 2000);
+  const seg = { size: [1440, 810], chase: [[0, 5000]], cam: [{ from: 0, to: 0, x: 400, y: 300, z: 2 }], clips: [{ at: 0, dur: 5000, a: 0, b: 5000 }] }, far = { cursor: [[0, 700, 300], [5000, 700, 300]] }, v = viewAt(seg, far, 2000);
   assert.ok(Math.abs(v.x - 498.4) < 0.01 && v.y === 300 && v.z === 2, 'the view goes with a pointer that nears its edge'); assert.equal(viewAt(seg, { cursor: [[0, 450, 320], [5000, 450, 320]] }, 2000).x, 400, 'and stays put while the pointer is well inside');
-  assert.equal(viewAt({ ...seg, follow: false }, far, 2000).x, 400); assert.equal(viewAt({ ...seg, cam: [{ from: 0, to: 0, x: 720, y: 405, z: 1 }] }, far, 2000).x, 720);
+  assert.equal(viewAt({ ...seg, chase: [] }, far, 2000).x, 400); assert.equal(viewAt({ ...seg, cam: [{ from: 0, to: 0, x: 720, y: 405, z: 1 }] }, far, 2000).x, 720);
   const edge = viewAt(seg, { cursor: [[0, 1439, 809], [5000, 1439, 809]] }, 2000); assert.ok(edge.x <= 1440 - 360 && edge.y <= 810 - 202.5, 'never past the edge of the window');
+});
+test('the camera goes close for a reason and comes back', () => {
+  const seen = [['Revenue this week', 1000, 90, 300, 120], ['New task', 60, 90, 120, 40]], base = { t0: 0, t1: 300, t2: 900, keep: true, seen }, shot = (steps, beats) => { const at = (s, i) => ({ ...base, ...s, n: i + 1, t0: i * 1000, click: i * 1000 + 200, t1: i * 1000 + 300, t2: i * 1000 + 900 }), t = { id: 'aaaaaaaaaaaa', size: [1440, 810], frames: Array.from({ length: steps.length * 25 }, (_, i) => i * 40), cursor: [[0, 1300, 700]], steps: steps.map(at) }; return timeline({ brief: cleanBrief({}), source: {}, scenes: [{ id: 's', title: 'S', take: t }], script: { open: null, close: null, scenes: [{ title: 'S', beats: beats.map((b) => ({ say: 'Words about it.', voice: { dur: 4000, gaps: [] }, ...b })) }] } }).segs[0]; };
+  const on = (g, k) => { const b = g.beats[k]; return camAt(g, b.at + b.dur * 0.75); }, holds = (v, [x, y, w, h]) => Math.abs(v.x - x - w / 2) < 720 / v.z && Math.abs(v.y - y - h / 2) < 405 / v.z, click = { do: 'click', rect: [60, 90, 120, 40], shown: [] };
+  const popup = [470, 240, 500, 320], g = shot([{ ...click, popup }, { do: 'type', rect: [500, 330, 440, 32], popup, shown: [] }, { ...click, rect: [740, 500, 90, 32], shut: true }], [{ steps: [1] }, { steps: [2] }, { steps: [3] }]);
+  assert.ok(on(g, 0).z > 1.4 && holds(on(g, 0), popup), 'a pop-up is framed'); assert.deepEqual(on(g, 1), on(g, 0), 'and held while it is used'); assert.ok(on(g, 2).z < 1.05, 'then the whole window is back');
+  const l = shot([{ ...click, moved: true }], [{ steps: [1] }, { steps: [], look: 'revenue' }, { steps: [] }]); assert.ok(on(l, 0).z < 1.05, 'a new page is shown whole'); assert.ok(on(l, 1).z > 1.4 && holds(on(l, 1), seen[0].slice(1)), 'what is talked about is framed'); assert.ok(on(l, 2).z < 1.05);
+  const idle = shot([click], [{ steps: [1] }, { steps: [] }]); assert.ok(idle.cam.every((c) => c.z < 1.05), 'a click by itself, or a pointer in a corner, moves nothing');
+});
+test('a screen is found again, and so is what is on it', async () => {
+  const { find, sameScreen, print } = await import('../server/recorder.mjs'), items = [{ ref: 1, role: 'button', name: 'New task' }, { ref: 2, role: 'link', name: 'Tasks' }, { ref: 3, role: 'textbox', name: 'Task name' }, { role: 'text', name: '31 tasks done' }];
+  assert.deepEqual([find(items, 'button "New task"')?.ref, find(items, 'New Task…')?.ref, find(items, 'textbox "Task name"')?.ref, find(items, 'link "Reports"'), find(items, 'text "31 tasks"')?.name], [1, 1, 3, null, '31 tasks done']);
+  const l = { url: '/tasks/12', title: 'T', items }; assert.ok(sameScreen(l, { ...l, url: '/tasks/99', items: [...items.slice(0, 3), { role: 'text', name: '32 tasks done' }] })); assert.ok(!sameScreen(l, { ...l, popup: { name: 'New task' } })); assert.notEqual(print(l), print({ ...l, items: items.slice(1) }));
+});
+test('the map: short, and it knows the way', async () => {
+  const { blank, chart, link, route, write, locate, safe, lesson } = await import('../server/atlas.mjs'), nav = ['Board', 'Reports'].map((name, i) => ({ ref: i + 1, role: 'link', name, at: 'nav' })), a = blank(), l1 = { url: '/', title: 'A', items: [...nav, { role: 'heading', name: 'Board' }, { ref: 3, role: 'button', name: 'New task' }] }, l2 = { url: '/reports', title: 'A', items: [...nav, { role: 'heading', name: 'Reports' }, { ref: 3, role: 'button', name: 'Export' }] }, l3 = { ...l1, popup: { name: 'New task', kind: 'dialog' }, items: [{ role: 'heading', name: 'New task' }, { ref: 1, role: 'textbox', name: 'Name' }] };
+  const [s1] = chart(a, l1), [s2] = chart(a, l2, s1), [s3] = chart(a, l3, s1); assert.equal(chart(a, l1)[1], false); link(a, s1, s2, 'link "Reports"'); link(a, s2, s1, 'link "Board"'); link(a, s1, s3, 'button "New task"'); lesson(a, 'x'); lesson(a, 'x'); assert.equal(a.lessons.length, 1);
+  assert.deepEqual(route(a, 'S2', 'S3').map((e) => e.on), ['link "Board"', 'button "New task"']); assert.equal(route(a, 'S3', 'S1'), null); assert.equal(locate(a, l2).id, 'S2'); assert.match(write(a), /S3 dialog on S1 "New task": i"Name"/); assert.ok(write(a).length < 900);
+  const b = (name, x) => ({ role: 'button', name, ...x }); assert.ok(safe(b('New task')) && safe(b('Settings'))); for (const n of ['Delete all', 'Log out', 'Send invoice', 'Pay now', 'Save', 'Exit']) assert.ok(!safe(b(n)), n); assert.ok(!safe(b('Create'), false, { kind: 'dialog' }));
+});
+test('programs', () => {
+  const d = join(home, 'Notes App'); mkdirSync(d); for (const f of ['notes.exe', 'unins000.exe', 'Setup.exe', 'read.txt']) writeFileSync(join(d, f), f === 'notes.exe' ? 'MZ....' : 'MZ');
+  assert.deepEqual(parse(join(d, 'notes.exe')), { kind: 'program', value: join(d, 'notes.exe'), name: 'Notes' }); assert.deepEqual(parse(d), { kind: 'program', value: join(d, 'notes.exe'), name: 'Notes App' }); assert.throws(() => parse(join(d, 'Setup.exe')), /installer/); assert.throws(() => parse(join(d, 'read.txt'))); writeFileSync(join(d, 'package.json'), '{}'); assert.equal(parse(d).kind, 'folder');
 });
 test('keys and transitions land in the film', () => {
   const p = film('professional'); p.scenes[0].take = { ...take, steps: take.steps.map((s) => (s.n === 3 ? { ...s, keys: [[6910, 'H'], [6930, 'i'], [6960, 'Enter', 1]] } : s)) };
