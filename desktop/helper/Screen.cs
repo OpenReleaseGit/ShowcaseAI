@@ -40,7 +40,7 @@ namespace Showcase
         public Bag State()
         {
             // The app may be too busy to be filmed right now; that is no reason to make the caller wait too.
-            return new Bag { ["quiet"] = Program.Now - moved, ["blank"] = blank, ["windows"] = Windows().Count, ["title"] = Main != IntPtr.Zero ? Win.TextOf(Main) : "", ["changed"] = touched.IsEmpty ? null : new[] { touched.X, touched.Y, touched.Width, touched.Height }, ["front"] = Front };
+            return new Bag { ["quiet"] = Program.Now - moved, ["blank"] = blank, ["windows"] = Windows().Count, ["list"] = Windows().Select(x => (x.H == Main ? "*" : "") + x.Class + (Win.IsWindowEnabled(x.H) ? "" : " (off)")).ToArray(), ["title"] = Main != IntPtr.Zero ? Win.TextOf(Main) : "", ["changed"] = touched.IsEmpty ? null : new[] { touched.X, touched.Y, touched.Width, touched.Height }, ["front"] = Front };
         }
         public Bag ToFront(bool on)
         {

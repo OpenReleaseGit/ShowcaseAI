@@ -51,6 +51,10 @@ namespace Showcase
             if (film.Front && x >= 0) { Press(x, y); return; }
             var c = Eyes.Within(1500, () => e.Current.ControlType, null);
             if (c == ControlType.Edit || c == ControlType.Document) { Focus(e, x, y); return; }
+            // The classic kinds of window take a mouse's messages at their word, and unlike a request to "invoke", a message
+            // never keeps the app busy answering while the dialog it opened is waiting for the next click.
+            string kind = Eyes.Within(800, () => e.Current.FrameworkId, "") ?? ""; bool off = Eyes.Within(800, () => e.Current.IsOffscreen, true);
+            if (x >= 0 && !off && (kind == "WinForm" && c == ControlType.MenuItem || (kind == "WinForm" || kind == "Win32") && (c == ControlType.Button || c == ControlType.CheckBox || c == ControlType.RadioButton || c == ControlType.Hyperlink))) { Post(x, y, 0x200, 0); Thread.Sleep(30); Post(x, y, 0x201, 1); Thread.Sleep(50); Post(x, y, 0x202, 0); return; }
             var ex = Way<ExpandCollapsePattern>(e, ExpandCollapsePattern.Pattern); var state = ex == null ? ExpandCollapseState.LeafNode : Eyes.Within(800, () => ex.Current.ExpandCollapseState, ExpandCollapseState.LeafNode);
             if (ex != null && state != ExpandCollapseState.LeafNode && (c == ControlType.MenuItem || c == ControlType.ComboBox || c == ControlType.SplitButton)) { if (Ask(() => { if (state == ExpandCollapseState.Expanded) ex.Collapse(); else ex.Expand(); })) return; }
             var t = Way<TogglePattern>(e, TogglePattern.Pattern); if (t != null && (c == ControlType.CheckBox || c == ControlType.Button) && Ask(() => t.Toggle())) return;

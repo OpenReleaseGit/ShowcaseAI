@@ -102,7 +102,10 @@ export class Desk extends Recorder {
     else if (s.do === 'open') throw new Error('A program has no addresses. Use what is on the screen.');
     else if (s.do === 'wait') { const end = Date.now() + Math.min(90, +s.seconds || 8) * 1000; while (Date.now() < end) { this.signal?.throwIfAborted(); if (s.for && (await this.look()).items.some((x) => x.name.toLowerCase().includes(String(s.for).toLowerCase()))) break; await pause(350); } }
     else throw new Error(`There is no action called "${s.do}".`);
-    rec.t1 = Date.now(); rec.calm = await this.settle(this.quick ? 2600 : s.do === 'wait' ? 1500 : 5000, this.quick ? 300 : acts ? 700 : 380); await wait(180);
+    rec.t1 = Date.now();
+    // A program may take a moment before anything of what was asked for shows, longer than it then stands still.
+    if (acts) for (const end = Date.now() + (this.quick ? 1500 : 2200); Date.now() < end; await pause(90)) if ((await ask('state')).changed) break;
+    rec.calm = await this.settle(this.quick ? 2600 : s.do === 'wait' ? 1500 : 5000, this.quick ? 300 : acts ? 700 : 380); await wait(180);
   }
 
   // What the person does in the studio's window is done on the stage. Nothing of it is written down.

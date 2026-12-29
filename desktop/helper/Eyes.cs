@@ -39,7 +39,7 @@ namespace Showcase
         static string Cut(string s, int n) { s = Regex.Replace(Keys.Replace(s ?? "", "••••"), @"\s+", " ").Trim(); return s.Length > n ? s.Substring(0, n - 1) + "…" : s; }
         static int[] Box(Rectangle r) => new[] { r.X, r.Y, r.Width, r.Height };
 
-        public Bag Look() => Within(9000, LookNow, null) ?? throw new Exception("The app does not answer right now.");
+        public Bag Look() => Within(14000, LookNow, null) ?? throw new Exception("The app does not answer right now.");
         Bag LookNow()
         {
             var all = film.Windows(); var items = new List<object>(); var refs = new List<AutomationElement>(); var veils = new List<Rectangle>(); var canvas = new Rectangle(0, 0, film.W, film.H); object popup = null; bool more = false;
@@ -50,8 +50,10 @@ namespace Showcase
             foreach (var w in order)
             {
                 if (!Win.IsWindowEnabled(w.H)) continue;
-                AutomationElement root; AutomationElementCollection found;
-                try { root = AutomationElement.FromHandle(w.H); using (want.Activate()) found = root.FindAll(TreeScope.Descendants, Automation.ControlViewCondition); } catch (Exception e) when (e is ElementNotAvailableException || e is System.Runtime.InteropServices.COMException || e is InvalidOperationException) { continue; }
+                AutomationElement root = null; AutomationElementCollection found;
+                // One window that does not answer is no reason to see nothing at all.
+                found = Within(4000, () => { root = AutomationElement.FromHandle(w.H); using (want.Activate()) return root.FindAll(TreeScope.Descendants, Automation.ControlViewCondition); }, null);
+                if (found == null) { items.Add(new Bag { ["role"] = "canvas", ["name"] = "", ["rect"] = Box(Rectangle.Intersect(canvas, Rectangle.FromLTRB(w.R.L, w.R.T, w.R.R, w.R.B))) }); used.Add(Rectangle.FromLTRB(w.R.L, w.R.T, w.R.R, w.R.B)); more = true; continue; }
                 string title = Win.TextOf(w.H); if (title != "" && !w.Menu) items.Add(new Bag { ["role"] = "window", ["name"] = Cut(title, 90) });
                 Rectangle bar = Rectangle.Empty; var last = Rectangle.Empty; string lastName = "";
                 foreach (AutomationElement e in found)
@@ -62,6 +64,7 @@ namespace Showcase
                         var c = e.Cached; var b = c.BoundingRectangle; if (b.IsEmpty || double.IsInfinity(b.Width) || b.Width < 3 || b.Height < 3) continue;
                         var r = new Rectangle((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height); if (c.ControlType == ControlType.TitleBar) { bar = r; continue; }
                         if (!bar.IsEmpty && bar.Contains(r) || c.ControlType == ControlType.ScrollBar || c.ControlType == ControlType.Thumb) continue;
+                        if (r.Bottom < w.R.T + 48 * film.Scale && Regex.IsMatch(c.AutomationId ?? "", "^(Minimize|Maximize|Restore|Close)$")) continue;
                         if (r.Height < 30 && (c.AutomationId == "Minimize" || c.AutomationId == "Maximize" || c.AutomationId == "Close" || c.AutomationId == "SmallIncrement" || c.AutomationId == "SmallDecrement" || c.AutomationId == "LargeIncrement" || c.AutomationId == "LargeDecrement")) continue;
                         string role = RoleOf(e), name = c.Name, value = !c.IsPassword && e.GetCachedPropertyValue(ValuePattern.ValueProperty) is string v ? v : ""; bool off = c.IsOffscreen || !canvas.IntersectsWith(r);
                         if (Keys.IsMatch(name + " " + value) && !off) veils.Add(Rectangle.Intersect(canvas, r));
