@@ -57,7 +57,7 @@ export default function Editor({ p }) {
         </div>
       </section>
       <aside className="panel" aria-label="Edit">
-        <Tabs id="ed" label="What to edit" value={tab} onChange={setTab} options={TABS} />
+        <h2 className="sr">Edit the video</h2><Tabs id="ed" label="What to edit" value={tab} onChange={setTab} options={TABS} />
         <TabPanel id="ed" tab={tab}>
           {tab === 'script' ? <Script p={p} line={line} jump={jump} mute={mute} playing={playing} /> : tab === 'style' ? <><TonePanel b={b} put={put} /><CameraPanel b={b} put={put} /><CaptionsPanel b={b} put={put} /><BackdropPanel b={b} put={put} id={p.id} /><PointerPanel b={b} put={put} /></> : tab === 'format' ? <><FormatPanel b={b} put={put} filmed={misfit} /><Advanced><WindowPanel b={b} put={put} />{misfit && <Notice kind="info">The window size is used the next time the app is filmed.</Notice>}</Advanced></> : tab === 'brief' ? <Brief p={p} /> : <Checks p={p} />}
         </TabPanel>

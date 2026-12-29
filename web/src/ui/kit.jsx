@@ -69,7 +69,7 @@ export function Sheet({ title, onClose, children }) {
     const key = (e) => { if (e.key === 'Escape') return onClose(); if (e.key !== 'Tab') return; const all = [...box.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent); if (!all.length) return; const first = all[0], last = all.at(-1); if (e.shiftKey && (document.activeElement === first || document.activeElement === box.current)) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); } };
     addEventListener('keydown', key); return () => { removeEventListener('keydown', key); was?.focus?.(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && onClose()}><section className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={box}><header><h2>{title}</h2><IconBtn label="Close" onClick={onClose}><X size={18} /></IconBtn></header>{children}</section></div>;
+  return <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && onClose()}><section className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={box}><div className="sheet-h"><h2>{title}</h2><IconBtn label="Close" onClick={onClose}><X size={18} /></IconBtn></div>{children}</section></div>;
 }
 // A button that throws work away asks once more, on the button itself.
 export function Sure({ ask, run, children, kind = '', ...p }) {

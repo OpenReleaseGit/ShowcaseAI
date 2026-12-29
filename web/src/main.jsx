@@ -31,7 +31,7 @@ function App() {
     <header className="top">
       <a className="brand" href="#" onClick={(e) => { e.preventDefault(); home(); }} aria-label="ShowcaseAI, all projects"><Mark size={24} /><b>ShowcaseAI</b><span>Studio</span></a>
       <nav className="crumb" aria-label="Breadcrumb">{(open || page === 'new') && <ol><li><a href="#" onClick={(e) => { e.preventDefault(); home(); }}>Projects</a></li><li aria-current="page"><ChevronRight size={14} aria-hidden="true" /><span>{open ? film?.name || 'Opening' : 'New video'}</span></li></ol>}</nav>
-      {page !== 'new' && <Btn kind="pri" size="sm" className="top-new" onClick={compose}><Plus size={16} /><span>New video</span></Btn>}
+      {open && <Btn kind="pri" size="sm" className="top-new" onClick={compose}><Plus size={16} /><span>New video</span></Btn>}
       <Theme /><IconBtn label="Settings" onClick={() => set({ sheet: 'setup' })}><Settings2 size={18} /></IconBtn>
     </header>
     <main id="main" tabIndex={-1} ref={main}>{open ? <Film /> : page === 'new' ? <Compose /> : <Home />}</main>

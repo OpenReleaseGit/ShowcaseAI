@@ -37,8 +37,8 @@ export function Outline({ list, onChange, id }) {
   const set = (i, x) => onChange(list.map((s, k) => (k === i ? { ...s, ...x } : s)));
   const move = (i, d) => { const n = [...list], [s] = n.splice(i, 1); n.splice(i + d, 0, s); onChange(n); setSaid(`Step ${i + 1} is now step ${i + d + 1}`); requestAnimationFrame(() => box.current?.querySelectorAll('li')[i + d]?.querySelector(d < 0 ? '[data-up]' : '[data-down]')?.focus()); };
   const add = () => { onChange([...list, { text: '', _k: Date.now() }]); requestAnimationFrame(() => box.current?.querySelector('li:last-child textarea')?.focus()); };
-  return <div className="outline" ref={box}>
-    {list.length ? <ol>{list.map((s, i) => <Step key={s._k ?? i} s={s} i={i} n={list.length} id={id} set={(x) => set(i, x)} move={(d) => move(i, d)} remove={() => { onChange(list.filter((_, k) => k !== i)); setSaid(`Step ${i + 1} removed`); }} />)}</ol> : <p className="outline-0">No outline yet. Without one the AI decides what to show. Add steps to steer it.</p>}
+  return <div className="guide" ref={box}>
+    {list.length ? <ol>{list.map((s, i) => <Step key={s._k ?? i} s={s} i={i} n={list.length} id={id} set={(x) => set(i, x)} move={(d) => move(i, d)} remove={() => { onChange(list.filter((_, k) => k !== i)); setSaid(`Step ${i + 1} removed`); }} />)}</ol> : <p className="guide-0">No outline yet. Without one the AI decides what to show. Add steps to steer it.</p>}
     <Btn onClick={add} disabled={list.length >= OUTLINE_MOST}><Plus size={16} />Add a step</Btn>
     <span className="sr" role="status">{said}</span>
   </div>;
@@ -47,7 +47,7 @@ function Step({ s, i, n, id, set, move, remove }) {
   const pic = usePicture(id, (file) => set({ image: file }));
   return <li>
     <span className="num" aria-hidden="true">{i + 1}</span>
-    <div className="outline-t">
+    <div className="guide-t">
       <Area aria-label={`Step ${i + 1}`} placeholder={i ? 'Go to settings, explain the settings' : 'Go to the main page, explain the main page'} value={s.text} onChange={(v) => set({ text: v })} />
       {s.image && <span className="pic"><img src={assetUrl(id, s.image)} alt={`Picture for step ${i + 1}`} /><IconBtn label={`Remove the picture from step ${i + 1}`} onClick={() => set({ image: undefined })}><X size={14} /></IconBtn></span>}
     </div>

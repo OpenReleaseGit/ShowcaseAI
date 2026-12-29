@@ -25,10 +25,13 @@ export default function Compose() {
   useEffect(() => { setSrc(null); if (text.trim().length < 4) return; let on = true; const t = setTimeout(() => call('/api/source', 'POST', { text }).then((r) => on && setSrc(r), (e) => on && setSrc({ error: e.message })), 250); return () => { on = false; clearTimeout(t); }; }, [text]);
   useEffect(() => { if (first.current) { first.current = false; return; } head.current?.focus(); scrollTo({ top: 0 }); }, [step]);
   const ok = !!src && !src.error, need = [!canThink(account) && 'an AI', !voice?.ready && 'a narrator'].filter(Boolean);
-  const check = () => { const e = {}; if (!ok) e.source = src?.error || (text.trim() ? 'The studio does not recognise this yet. Check the spelling.' : 'Tell the studio which app to film.'); if (b.intent === 'feature' && !b.story.trim() && !b.outline.some((s) => s.text.trim())) e.story = 'Say which feature to show, or outline it in steps below.'; setErr(e); return e; };
-  const to = (n) => { if (n > step && step === 0 && check().source) return field.current?.focus(); setStep(n); };
+  // A quick hand presses Next before the address has been looked at: look at it now instead of calling it wrong.
+  const sure = async () => { if (src || text.trim().length < 4) return src; const r = await call('/api/source', 'POST', { text }).catch((e) => ({ error: e.message })); setSrc(r); return r; };
+  useEffect(() => { if (ok) setErr((e) => (e.source ? { ...e, source: undefined } : e)); }, [ok]);
+  const check = async () => { const e = {}, src = await sure(); if (!src || src.error) e.source = src?.error || (text.trim() ? 'The studio does not recognise this yet. Check the spelling.' : 'Tell the studio which app to film.'); if (b.intent === 'feature' && !b.story.trim() && !b.outline.some((s) => s.text.trim())) e.story = 'Say which feature to show, or outline it in steps below.'; setErr(e); return e; };
+  const to = async (n) => { if (n > step && step === 0 && (await check()).source) return field.current?.focus(); setStep(n); };
   const make = async () => {
-    const e = check(); if (e.source) { setStep(0); return requestAnimationFrame(() => field.current?.focus()); } if (e.story) return setStep(1);
+    const e = await check(); if (e.source) { setStep(0); return requestAnimationFrame(() => field.current?.focus()); } if (e.story) return setStep(1);
     if (need.length) return set({ sheet: 'setup' });
     setSending(true); const p = await go(() => call('/api/projects', 'POST', { source: text, brief: b })); setSending(false); if (p) openFilm(p.id);
   };
@@ -76,8 +79,8 @@ export default function Compose() {
         </Advanced>
         <footer className="compose-n">
           {step > 0 && <Btn onClick={() => to(step - 1)}><ArrowLeft size={16} />Back</Btn>}<span className="sp" />
-          {step < 3 && <Btn onClick={make} busy={sending} title="Use the defaults for the rest">Create with defaults</Btn>}
-          {step < 3 ? <Btn kind="pri" type="submit">Next: {STEPS[step + 1][1]}<ArrowRight size={16} /></Btn> : <Btn kind="pri" type="submit" busy={sending}><Sparkles size={16} />{need.length ? `Connect ${need.join(' and ')}` : 'Create video'}</Btn>}
+          {step < 3 && <Btn onClick={make} busy={sending} title="Skip the remaining steps and use the defaults">Create now</Btn>}
+          {step < 3 ? <Btn kind="pri" type="submit"><span>Next<span className="lg-only">: {STEPS[step + 1][1]}</span></span><ArrowRight size={16} /></Btn> : <Btn kind="pri" type="submit" busy={sending}><Sparkles size={16} />{need.length ? `Connect ${need.join(' and ')}` : 'Create video'}</Btn>}
         </footer>
         {busy && <p className="dim">Another video is being made. This one starts when it is done.</p>}
       </form>
