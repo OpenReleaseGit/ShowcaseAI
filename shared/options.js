@@ -21,34 +21,134 @@ export const STYLES = {
     zoom: 1.8, pace: 0.94, enter: 0.6, title: 'rise',
   },
 };
-export const LENGTHS = { 30: '30 sec', 60: '1 min', 120: '2 min', 300: '5 min' };
-export const SIZES = { 1080: [1920, 1080], 1440: [2560, 1440], 2160: [3840, 2160] };
-export const RATES = [30, 60];
 
-export const DEFAULTS = {
-  context: '', audience: '', must: '', signin: '',
-  style: 'professional', length: 60, size: 1080, fps: 60, captions: true, clicks: true,
-  ask: true, // stop for a yes before running the app and before filming
+// What the video is for. It changes what the AI plans, not how it looks.
+export const INTENTS = {
+  full: { name: 'Full app demo', line: 'A tour of what the app does, start to finish', hint: 'Anything the tour must cover, and the story it should tell' },
+  feature: { name: 'Feature demo', line: 'One feature, shown in depth', hint: 'Which feature, and what a viewer should be able to do after watching' },
 };
 
+// ---------- Where the video goes ----------
+export const ASPECTS = { '16:9': [16, 9], '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5] };
+// The short side of the picture, in pixels.
+export const QUALITIES = { 720: '720p', 1080: '1080p', 1440: '1440p', 2160: '4K' };
+export const RATES = [24, 30, 60];
+export const LENGTH = { min: 10, max: 600 };
+// A few lengths to pick from. Any whole number of seconds between LENGTH.min and LENGTH.max is allowed.
+export const LENGTHS = { 15: '15 sec', 30: '30 sec', 45: '45 sec', 60: '1 min', 90: '90 sec', 120: '2 min', 180: '3 min', 300: '5 min' };
+// most: the longest the platform accepts, in seconds. safe: the part of a tall frame the platform's own buttons cover.
+export const PRESETS = {
+  youtube: { name: 'YouTube video', line: '16:9 landscape', aspect: '16:9', size: 1080, fps: 60, length: 120 },
+  'youtube-short': { name: 'YouTube Short', line: '9:16 vertical, up to 3 min', aspect: '9:16', size: 1080, fps: 60, length: 45, most: 180 },
+  'instagram-reel': { name: 'Instagram Reel', line: '9:16 vertical, up to 3 min', aspect: '9:16', size: 1080, fps: 30, length: 30, most: 180 },
+  'instagram-feed': { name: 'Instagram feed video', line: '4:5 portrait', aspect: '4:5', size: 1080, fps: 30, length: 45, most: 3600 },
+  tiktok: { name: 'TikTok', line: '9:16 vertical', aspect: '9:16', size: 1080, fps: 30, length: 30, most: 600 },
+  linkedin: { name: 'LinkedIn', line: '1:1 square feed video', aspect: '1:1', size: 1080, fps: 30, length: 60, most: 600 },
+  x: { name: 'X post', line: '16:9, up to 2:20', aspect: '16:9', size: 1080, fps: 30, length: 45, most: 140 },
+  custom: { name: 'Custom', line: 'Set every value yourself' },
+};
+export const presetOf = (id) => { const { aspect, size, fps, length } = PRESETS[id] || {}; return aspect ? { preset: id, aspect, size, fps, length } : { preset: 'custom' }; };
+// True when the four values still are what the preset set.
+export const matches = (b) => { const p = PRESETS[b.preset]; return !!p?.aspect && p.aspect === b.aspect && p.size === b.size && p.fps === b.fps && p.length === b.length; };
+// The picture in pixels. Both sides are even, as video encoders want.
+export function frameSize(aspect = '16:9', size = 1080) {
+  const [a, b] = ASPECTS[aspect] || ASPECTS['16:9'], even = (n) => Math.round(n / 2) * 2;
+  return a >= b ? [even((size * a) / b), size] : [size, even((size * b) / a)];
+}
+
+// ---------- The window the app is filmed in ----------
+export const VIEWPORTS = {
+  auto: { name: 'Match the video', line: 'Wide for landscape, tall for vertical' },
+  desktop: { name: 'Desktop', line: '1440 × 810', size: [1440, 810] },
+  tablet: { name: 'Tablet', line: '820 × 1180', size: [820, 1180] },
+  mobile: { name: 'Phone', line: '430 × 860', size: [430, 860] },
+};
+const FIT = { '16:9': [1440, 810], '1:1': [1080, 960], '4:5': [960, 1100], '9:16': [820, 1280] };
+export const viewportOf = (b) => VIEWPORTS[b.viewport]?.size || FIT[b.aspect] || FIT['16:9'];
+
+// ---------- Look ----------
+export const TRANSITIONS = { auto: 'Auto', rise: 'Rise', fade: 'Fade', slide: 'Slide', zoom: 'Zoom', cut: 'Hard cut' };
+export const CAPTION_STYLES = { box: 'Boxed', outline: 'Outlined', pop: 'Highlight', minimal: 'Minimal' };
+export const CAPTION_SPOTS = { top: 'Top', middle: 'Middle', bottom: 'Bottom' };
+export const SCALES = { s: 0.8, m: 1, l: 1.3, xl: 1.65 };
+export const SCALE_NAMES = { s: 'S', m: 'M', l: 'L', xl: 'XL' };
+// stops: colours of a gradient, top left to bottom right. Without stops the backdrop is made by the code named in kind.
+export const BACKDROPS = {
+  auto: { name: 'App colour', kind: 'auto' },
+  midnight: { name: 'Midnight', stops: ['#0b1026', '#1c2a6b', '#3b2a7a'] },
+  aurora: { name: 'Aurora', stops: ['#0b3b3a', '#136f63', '#5a3fc0'] },
+  sunset: { name: 'Sunset', stops: ['#ff8a3d', '#e8486a', '#6a2c91'] },
+  ocean: { name: 'Ocean', stops: ['#0a2a4a', '#0f5d8c', '#28a7c7'] },
+  graphite: { name: 'Graphite', stops: ['#16181d', '#2a2e37', '#1b1d23'] },
+  paper: { name: 'Paper', stops: ['#f4f1ea', '#e6e1d6', '#d9d3c5'] },
+  solid: { name: 'One colour', kind: 'solid' },
+  gradient: { name: 'Two colours', kind: 'gradient' },
+  image: { name: 'Your picture', kind: 'image' },
+};
+export const FRAMES = { none: 'No frame', window: 'Window bar', browser: 'Browser bar' };
+export const CURSORS = { arrow: 'Dark arrow', light: 'Light arrow', dot: 'Touch dot', none: 'Hidden' };
+export const CLICK_STYLES = { ring: 'Ring', pulse: 'Pulse', target: 'Target' };
+// How fast the AI types while it is filmed, as a share of the natural speed.
+export const TYPING = { slow: ['Slow', 1.7], natural: ['Natural', 1], fast: ['Fast', 0.45] };
+
+export const DEFAULTS = {
+  // About the app
+  context: '', audience: '', must: '', signin: '', docs: '',
+  // The video
+  intent: 'full', story: '', outline: [], style: 'professional',
+  // Where it goes
+  preset: 'youtube', aspect: '16:9', size: 1080, fps: 60, length: 60,
+  // Camera
+  follow: true, zoom: true, intensity: 50, transition: 'auto',
+  // Captions
+  captions: true, capStyle: 'box', capPos: 'bottom', capSize: 'm',
+  // The virtual desktop
+  bg: 'auto', bgColor: '#1d2b53', bgColor2: '#7a4cff', bgImage: '', frame: 'none',
+  // Pointer and keys
+  cursor: 'arrow', cursorSize: 'm', halo: false, clickFx: true, clickStyle: 'ring', fxColor: '#ff4d3d', keyFx: true, typing: 'natural', clicks: true, keySound: false,
+  // Before filming
+  viewport: 'auto',
+  ask: true, // stop for a yes before running the app and before filming
+  setup: false, // let the person use the app first, to sign in or enter keys
+};
+// What is remembered from one video to the next. Never what was said about one particular app.
+export const STICKY = ['style', 'preset', 'aspect', 'size', 'fps', 'length', 'follow', 'zoom', 'intensity', 'transition', 'captions', 'capStyle', 'capPos', 'capSize', 'bg', 'bgColor', 'bgColor2', 'frame', 'cursor', 'cursorSize', 'halo', 'clickFx', 'clickStyle', 'fxColor', 'keyFx', 'typing', 'clicks', 'keySound', 'viewport', 'ask'];
+export const sticky = (b) => Object.fromEntries(STICKY.filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
+// Choices that only count while filming: changing them later means filming again.
+export const SHOOT_KEYS = ['viewport', 'typing', 'aspect'];
+
+const HEX = /^#[0-9a-f]{6}$/i, FILE = /^[0-9a-f]{12}\.(jpg|png|webp)$/;
+export const OUTLINE_MOST = 12;
+// The rough outline: what to show, in order. Each step is a sentence and, if the person gave one, a picture.
+export function cleanOutline(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, OUTLINE_MOST).map((s) => ({ text: String(s?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 400), ...(FILE.test(s?.image || '') ? { image: s.image } : {}) })).filter((s) => s.text || s.image);
+}
+
 export function cleanBrief(b = {}) {
-  const text = (v, n) => String(v ?? '').slice(0, n), out = { ...DEFAULTS };
-  for (const [k, n] of [['context', 8000], ['audience', 400], ['must', 2000], ['signin', 1000]]) if (b[k] != null) out[k] = text(b[k], n);
-  if (STYLES[b.style]) out.style = b.style;
-  if (LENGTHS[b.length]) out.length = +b.length;
-  if (SIZES[b.size]) out.size = +b.size;
+  const text = (v, n) => String(v ?? '').slice(0, n), out = { ...DEFAULTS, outline: [] }, pick = (k, from) => { if (Object.hasOwn(from, b[k])) out[k] = b[k]; };
+  for (const [k, n] of [['context', 8000], ['audience', 400], ['must', 2000], ['signin', 1000], ['story', 4000], ['docs', 1200]]) if (b[k] != null) out[k] = text(b[k], n);
+  if (b.outline != null) out.outline = cleanOutline(b.outline);
+  pick('style', STYLES); pick('intent', INTENTS); pick('preset', PRESETS); pick('aspect', ASPECTS); pick('viewport', VIEWPORTS);
+  pick('transition', TRANSITIONS); pick('capStyle', CAPTION_STYLES); pick('capPos', CAPTION_SPOTS); pick('capSize', SCALES); pick('cursorSize', SCALES);
+  pick('bg', BACKDROPS); pick('frame', FRAMES); pick('cursor', CURSORS); pick('clickStyle', CLICK_STYLES); pick('typing', TYPING);
+  if (QUALITIES[b.size]) out.size = +b.size;
   if (RATES.includes(+b.fps)) out.fps = +b.fps;
-  for (const k of ['captions', 'clicks', 'ask']) if (typeof b[k] === 'boolean') out[k] = b[k];
+  if (Number.isFinite(+b.length) && b.length !== '' && b.length != null) out.length = Math.round(Math.min(LENGTH.max, Math.max(LENGTH.min, +b.length)));
+  if (Number.isFinite(+b.intensity) && b.intensity !== '' && b.intensity != null) out.intensity = Math.round(Math.min(100, Math.max(0, +b.intensity)));
+  for (const k of ['bgColor', 'bgColor2', 'fxColor']) if (HEX.test(b[k] || '')) out[k] = b[k].toLowerCase();
+  if (FILE.test(b.bgImage || '')) out.bgImage = b.bgImage;
+  for (const k of ['captions', 'clicks', 'ask', 'follow', 'zoom', 'halo', 'clickFx', 'keyFx', 'keySound', 'setup']) if (typeof b[k] === 'boolean') out[k] = b[k];
   return out;
 }
 
 // How many scenes fit, and how many words may be said over them.
-export const scenesFor = (sec) => (sec <= 30 ? 3 : sec <= 60 ? 4 : sec <= 120 ? 6 : 11);
+export const scenesFor = (sec) => (sec <= 20 ? 2 : sec <= 35 ? 3 : sec <= 75 ? 4 : sec <= 150 ? 6 : sec <= 240 ? 8 : 11);
 export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style === 'launch' ? 1.3 : style === 'tutorial' ? 2.1 : 2.3));
 
 // The road from an address to a film, in the words the app shows.
 export const STAGES = [
-  ['read', 'Read'], ['start', 'Start'], ['plan', 'Plan'], ['shoot', 'Film'], ['write', 'Write'], ['voice', 'Voice'], ['check', 'Check'], ['render', 'Render'],
+  ['read', 'Read'], ['start', 'Start'], ['learn', 'Learn'], ['plan', 'Plan'], ['shoot', 'Film'], ['write', 'Write'], ['voice', 'Voice'], ['check', 'Check'], ['render', 'Render'],
 ];
 
 const K = (id, name, note) => ({ id: `kokoro:${id}`, name, note, model: 'kokoro' });

@@ -1,5 +1,5 @@
 // Stands in for OpenRouter when no account may be used: answers from a script, finds the buttons it was told to press on
-// the real screen, and speaks in tones or with a local voice. script: { read, plan, scenes: { title: [steps] }, write }.
+// the real screen, and speaks in tones or with a local voice. script: { read, learn, plan, scenes: { title: [steps] }, write }.
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { writeWav } from '../../shared/wave.js';
@@ -12,6 +12,7 @@ export async function brain(script, { voice = tone, port = 0 } = {}) {
   const answer = ({ messages }) => {
     const system = messages[0].content, last = messages.at(-1).content;
     if (/From a repo you work out/.test(system)) return script.read;
+    if (/^You study an app/.test(system)) return script.learn || { summary: 'It is used from its first page.', flows: [], terms: [], avoid: [] };
     if (/^You direct short product films/.test(system)) return script.plan;
     if (/^You operate an app/.test(system)) {
       const title = system.match(/Scene "(.+?)":/)[1], todo = script.scenes[title], i = (at[title] ??= 0); if (!todo || i >= todo.length) { at[title] = 0; return { steps: [], done: true }; }

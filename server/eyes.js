@@ -3,14 +3,24 @@
 (() => {
   if (window.__sc || window.top !== window) return;
   const KEYS = /\b(sk-[\w-]{16,}|sk_(live|test)_\w{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|xox[abprs]-[\w-]{10,}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]+|glpat-[\w-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
-  const S = (window.__sc = { refs: [], last: performance.now(), touched: new Set(), hidden: 0 });
+  const S = (window.__sc = { refs: [], last: performance.now(), touched: new Set(), hidden: 0, secrets: [], hands: false });
+  // What the person typed into key and password fields while setting the app up by hand. It is blurred wherever it shows.
+  const known = (t) => S.secrets.some((x) => t.includes(x)), secret = (t) => KEYS.test(t) || (S.secrets.length > 0 && known(t));
+  const mask = (s) => { s = String(s || '').replace(new RegExp(KEYS, 'g'), '••••'); for (const x of S.secrets) s = s.split(x).join('••••'); return s; };
 
   const hide = (n) => {
     const el = n.nodeType === 3 ? n.parentElement : n; if (!el) return;
-    if (n.nodeType === 3) { if (KEYS.test(n.data)) { el.style.setProperty('filter', 'blur(7px)', 'important'); S.hidden++; } return; }
-    if (/^(INPUT|TEXTAREA)$/.test(el.tagName) && KEYS.test(el.value || '')) { el.style.setProperty('-webkit-text-security', 'disc', 'important'); S.hidden++; }
-    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (w.currentNode.data.length > 15 && KEYS.test(w.currentNode.data)) hide(w.currentNode);
+    if (n.nodeType === 3) { if (secret(n.data)) { el.style.setProperty('filter', 'blur(7px)', 'important'); S.hidden++; } return; }
+    if (/^(INPUT|TEXTAREA)$/.test(el.tagName) && secret(el.value || '')) { el.style.setProperty('-webkit-text-security', 'disc', 'important'); S.hidden++; }
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), least = S.secrets.length ? 5 : 15; while (w.nextNode()) if (w.currentNode.data.length > least && secret(w.currentNode.data)) hide(w.currentNode);
+    if (S.secrets.length && el.querySelectorAll) for (const f of el.querySelectorAll('input, textarea')) if (secret(f.value || '')) { f.style.setProperty('-webkit-text-security', 'disc', 'important'); S.hidden++; }
   };
+  const vault = typeof window.__scVault === 'function' ? window.__scVault : null, learn = (r) => { if (!r) return; S.hands = !!r.hands; const n = S.secrets.length; S.secrets = r.secrets || []; if (S.secrets.length !== n && document.documentElement) hide(document.documentElement); };
+  if (vault) { vault('list').then(learn, () => {}); addEventListener('DOMContentLoaded', () => vault('list').then(learn, () => {})); }
+  // A field that holds a password, a key or a token, going by what it is and what it is called.
+  const ids = new WeakMap(), doc = Math.random().toString(36).slice(2); let count = 0;
+  const guarded = (el) => /^(INPUT|TEXTAREA)$/.test(el.tagName) && (el.type === 'password' || KEYS.test(el.value || '') || /api[-_ ]?key|secret|token|passw|credential|(private|access)[-_ ]?key|\bkey\b/i.test([el.name, el.id, el.placeholder, el.getAttribute('aria-label'), el.autocomplete, el.labels?.[0]?.textContent].join(' ')));
+  const tell = (el) => { if (!vault || !S.hands || !guarded(el)) return; if (!ids.has(el)) ids.set(el, `${doc}:${++count}`); vault('put', ids.get(el), el.value || '').then(learn, () => {}); };
   new MutationObserver((list) => {
     S.last = performance.now();
     for (const m of list) {
@@ -19,12 +29,13 @@
     }
     if (S.touched.size > 3000) S.touched.clear();
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'open', 'hidden', 'aria-expanded', 'aria-selected', 'aria-checked', 'data-state', 'value', 'src'] });
-  addEventListener('input', (e) => { S.last = performance.now(); if (e.target?.nodeType === 1) hide(e.target); }, true);
+  addEventListener('input', (e) => { S.last = performance.now(); if (e.target?.nodeType === 1) { hide(e.target); tell(e.target); } }, true);
+  addEventListener('change', (e) => { if (e.target?.nodeType === 1) tell(e.target); }, true);
 
   const rectOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
   const shown = (el) => { const r = el.getBoundingClientRect(); if (r.width < 3 || r.height < 3) return false; return el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true; };
   const inView = (r) => r.y + r.h > 4 && r.x + r.w > 4 && r.y < innerHeight - 4 && r.x < innerWidth - 4;
-  const squash = (s, n = 90) => { s = String(s || '').replace(new RegExp(KEYS, 'g'), '••••').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+  const squash = (s, n = 90) => { s = mask(s).replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
   const up = (n) => n.parentElement || n.getRootNode()?.host || null;
   // Something else may lie on top: a dialog, a menu, a banner.
   const reachable = (el) => {
