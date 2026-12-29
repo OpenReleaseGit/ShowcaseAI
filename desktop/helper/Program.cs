@@ -3,6 +3,7 @@
 // picture, because their windows live on another desktop.
 //
 //   stage.exe            the keeper. Makes the desktop, starts itself again on it, and cleans up whatever happens.
+//   stage.exe --back     puts the window of Windows Sandbox behind all others, as large as the screen allows.
 //   stage.exe --on NAME  the one on that desktop. Takes one command per line on stdin and answers per line on stdout.
 using System;
 using System.Collections.Generic;
@@ -31,7 +32,22 @@ namespace Showcase
         static int Main(string[] args)
         {
             try { Win.SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { }
+            if (args.Length == 1 && args[0] == "--back") return Back();
             return args.Length == 2 && args[0] == "--on" ? Actor(args[1]) : Keeper();
+        }
+
+        // The virtual machine draws its screen for a window on the person's desktop. It can stay open there without being in
+        // the way: behind everything, never minimised, and large, because the screen inside is as large as that window.
+        static int Back()
+        {
+            int w = Win.GetSystemMetrics(0), h = Win.GetSystemMetrics(1), n = 0;
+            Win.EnumWindows((win, _) =>
+            {
+                if (!Win.IsWindowVisible(win) || Win.IsIconic(win) || Win.GetWindow(win, 4) != IntPtr.Zero) return true; Win.GetWindowThreadProcessId(win, out int pid);
+                try { if (!Process.GetProcessById(pid).ProcessName.StartsWith("WindowsSandbox", StringComparison.OrdinalIgnoreCase)) return true; } catch { return true; }
+                Win.SetWindowPos(win, (IntPtr)1, 0, 0, w, h - 48, 0x4010); n++; return true;
+            }, IntPtr.Zero);
+            return n > 0 ? 0 : 1;
         }
 
         // ---------- The keeper ----------

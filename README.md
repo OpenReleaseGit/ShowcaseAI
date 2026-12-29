@@ -28,6 +28,7 @@ Give it a GitHub repo, a project folder, a .zip, a web address or an **.exe**. Y
 
 - **Programs run on a desktop of their own.** Windows can have more than one desktop. ShowcaseAI makes a hidden one, opens the program there, uses it and films it, while your screen, mouse and keyboard stay yours.
 - **Web apps run in a hidden browser,** filmed at 2880×1620, so close-ups stay sharp.
+- **Or in a virtual machine.** For apps you don't fully trust, switch it on per app: web apps, repos and programs then run in a clean Windows that is thrown away afterwards. It uses Windows Sandbox, which comes with Windows Pro, Enterprise and Education.
 - **Nothing of yours gets in.** No notifications, no bookmarks, no other windows.
 - **API keys are blurred** before they reach the picture.
 
@@ -103,7 +104,15 @@ Web apps, sites and dashboards, and Windows programs: Electron and WebView2 apps
 <details>
 <summary><b>Is it safe to run any repo?</b></summary>
 <br>
-Only run code you trust. The clean copy keeps your personal files and keys out of the film, but it is not a security sandbox: the repo's commands run as you. That is why ShowcaseAI shows them and waits for a yes.
+On your own Windows, only run code you trust. The clean copy keeps your personal files and keys out of the film, but it is not a security sandbox: the repo's commands run as you. That is why ShowcaseAI shows them and waits for a yes.
+
+For anything else, turn on <b>Run it in a virtual machine</b>. The app gets a Windows of its own, reads only its own files, and everything it did is gone when it closes. It can still use the internet and your network.
+</details>
+
+<details>
+<summary><b>What does the virtual machine need?</b></summary>
+<br>
+Windows 10 or 11 Pro, Enterprise or Education, virtualization switched on in the BIOS, and 8 GB of memory or more. ShowcaseAI can switch the Windows feature on for you; Windows asks for permission and a restart. Windows Home doesn't have it. Everything is installed afresh each time, so starting takes longer, and only one can run at a time. Its window waits behind your others: leave it open while ShowcaseAI works. Repos can use Node, and Python, Git, Go and .NET if your PC has them; Docker doesn't work in there.
 </details>
 
 <details>
@@ -167,6 +176,7 @@ You need Node 22.16 or newer, FFmpeg, and Edge, Chrome or Chromium. `npm run dev
 - `server/library.mjs`: the apps, each with its index, recipes and start commands. Kept with the projects.
 - `server/recorder.mjs`: what every recording has in common. `server/camera.mjs`, `server/eyes.js`: web pages in a hidden browser.
 - `server/stage.mjs`, `desktop/helper/`: programs on a hidden Windows desktop (C#, UI Automation, PrintWindow).
+- `server/vm.mjs`, `server/guest.mjs`: the optional virtual machine (Windows Sandbox), from the outside and from the inside. `SHOWCASE_VM=local` runs the inside as an ordinary program, for the tests.
 - `server/voice/`: the built-in narrator (Kokoro), Voicebox and OpenRouter voices.
 - `server/workspace.mjs`: the clean copy the app runs in.
 - `shared/timeline.js`: turns takes and spoken lines into a film. A pure function, so every edit retimes itself.

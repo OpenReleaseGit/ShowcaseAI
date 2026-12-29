@@ -7,6 +7,7 @@ import { PHASES, PRESETS, STAGES, frameSize, phaseOf, viewportOf } from '../../.
 import { chapters, timeline } from '../../../shared/timeline.js';
 import { call, canThink, clock, go, home, openFilm, set, toast, useStore } from '../lib/api.js';
 import { FrontGate, Halt, RunGate, SetupGate, Watch, act, put as send } from './Gates.jsx';
+import { VmSwitch } from './Vm.jsx';
 import { BoardView, SceneForm } from './Board.jsx';
 import { Checks, ClipInfo, Lost, Monitor, Words, playback } from './Cut.jsx';
 import { BackdropPanel, CameraPanel, CaptionsPanel, FormatPanel, Outline, PointerPanel, StoryPanel, TonePanel, WindowPanel } from './controls.jsx';
@@ -100,7 +101,7 @@ function Source({ p, put, locked }) {
   const b = p.brief, code = p.source.kind === 'repo' || p.source.kind === 'folder', prog = p.source.kind === 'program', text = (k, label, hint, eg, rows = 1) => <Field label={label} hint={hint}>{(id, h) => <Saved id={id} aria-describedby={h} rows={rows} placeholder={eg} value={b[k]} save={(v) => put({ [k]: v })} />}</Field>;
   return <div className="source"><div className="source-p"><Preview brief={b} id={p.id} /></div><fieldset disabled={locked}><header><Chip>{KIND[p.source.kind]}</Chip><p title={p.source.value}>{p.source.value}</p></header>
     <div className="two-c">{text('context', 'About the app', 'Optional. What it is for, in your own words.', 'A planning board for small teams', 2)}{text('docs', 'Documentation', 'Optional. Up to four links, read before anything is planned.', 'https://docs.your-app.com', 2)}{text('signin', 'Demo sign-in', 'The AI reads this and types it. Use a demo account.', 'demo@example.com / demo1234')}{text('audience', 'Who is watching', '', 'Freelance designers')}</div>
-    <div className="two-c"><Switch on={b.setup} onChange={(v) => put({ setup: v })} note="It opens for you first, to sign in or load data. What you type into password fields is never saved.">Let me set up the app first</Switch><Switch on={b.ask} onChange={(v) => put({ ask: v })} note={`Stops at ${code ? 'the commands, ' : ''}the storyboard and the cut. Off, it goes all the way by itself.`}>Stop for my review</Switch>{prog && <Switch on={b.own} onChange={(v) => put({ own: v })} note="Off, programs built on Chromium start with a fresh profile, so nothing of yours is in the film.">Use my own profile and data</Switch>}</div></fieldset></div>;
+    <div className="two-c"><Switch on={b.setup} onChange={(v) => put({ setup: v })} note="It opens for you first, to sign in or load data. What you type into password fields is never saved.">Let me set up the app first</Switch><Switch on={b.ask} onChange={(v) => put({ ask: v })} note={`Stops at ${code ? 'the commands, ' : ''}the storyboard and the cut. Off, it goes all the way by itself.`}>Stop for my review</Switch><VmSwitch on={b.vm} onChange={(v) => put({ vm: v })} />{prog && !b.vm && <Switch on={b.own} onChange={(v) => put({ own: v })} note="Off, programs built on Chromium start with a fresh profile, so nothing of yours is in the film.">Use my own profile and data</Switch>}</div></fieldset></div>;
 }
 // Keeps the text while it is typed and saves it on leaving.
 export function Saved({ value, save, ...p }) { const [v, setV] = useState(value); useEffect(() => setV(value), [value]); return <Area {...p} value={v} onChange={setV} onBlur={() => v !== value && save(v)} />; }

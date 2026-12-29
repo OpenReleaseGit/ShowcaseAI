@@ -11,7 +11,7 @@ export async function upload(path, file) {
 // Where a picture the person gave lives: with its project, or in the inbox until the project exists.
 export const assetUrl = (id, file) => (file ? (id ? `/media/${id}/asset/${file}` : `/media/inbox/${file}`) : '');
 // One small store. The server says what changed; nothing asks twice.
-let s = { ready: false, projects: [], apps: [], open: null, film: null, note: null, live: 0, account: null, voice: null, last: null, busy: null, mapped: 0, desk: false, sheet: null, toast: null, voiceNote: null, update: null };
+let s = { ready: false, projects: [], apps: [], open: null, film: null, note: null, live: 0, account: null, voice: null, last: null, busy: null, mapped: 0, desk: false, vm: null, sheet: null, toast: null, voiceNote: null, update: null };
 const fns = new Set();
 export const get = () => s, set = (x) => { s = { ...s, ...(typeof x === 'function' ? x(s) : x) }; fns.forEach((f) => f()); };
 export const useStore = (pick) => useSyncExternalStore((f) => { fns.add(f); return () => fns.delete(f); }, () => pick(s));
