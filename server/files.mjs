@@ -82,3 +82,8 @@ export async function pickFolder() {
   if (process.platform === 'darwin') return run('osascript', ['-e', 'POSIX path of (choose folder with prompt "Choose the folder of the app")']);
   return (await run('zenity', ['--file-selection', '--directory', '--title=Choose the folder of the app'])) ?? run('kdialog', ['--getexistingdirectory']);
 }
+// The same for one program.
+export async function pickProgram() {
+  if (process.platform === 'win32') return run('powershell.exe', ['-NoProfile', '-STA', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Choose the program'; $d.Filter = 'Programs (*.exe;*.lnk;*.bat;*.cmd)|*.exe;*.lnk;*.bat;*.cmd'; $d.DereferenceLinks = $false; $w = New-Object System.Windows.Forms.Form; $w.TopMost = $true; if ($d.ShowDialog($w) -eq 'OK') { [Console]::Out.Write($d.FileName) }"]);
+  return run('zenity', ['--file-selection', '--title=Choose the program']);
+}

@@ -108,7 +108,9 @@ export const DEFAULTS = {
   cursor: 'arrow', cursorSize: 'm', halo: false, clickFx: true, clickStyle: 'ring', fxColor: '#ff4d3d', keyFx: true, typing: 'natural', clicks: true, keySound: false,
   // Before filming
   viewport: 'auto',
-  ask: true, // stop for a yes before running the app and before filming
+  ask: true, // stop for a yes at every step a person would want to look at: the commands, the storyboard, the cut
+  own: false, // use the person's own profile of a program instead of a fresh one
+  remap: false, // explore the app again even when it is known
   setup: false, // let the person use the app first, to sign in or enter keys
 };
 // What is remembered from one video to the next. Never what was said about one particular app.
@@ -138,7 +140,7 @@ export function cleanBrief(b = {}) {
   if (Number.isFinite(+b.intensity) && b.intensity !== '' && b.intensity != null) out.intensity = Math.round(Math.min(100, Math.max(0, +b.intensity)));
   for (const k of ['bgColor', 'bgColor2', 'fxColor']) if (HEX.test(b[k] || '')) out[k] = b[k].toLowerCase();
   if (FILE.test(b.bgImage || '')) out.bgImage = b.bgImage;
-  for (const k of ['captions', 'clicks', 'ask', 'follow', 'zoom', 'halo', 'clickFx', 'keyFx', 'keySound', 'setup']) if (typeof b[k] === 'boolean') out[k] = b[k];
+  for (const k of ['captions', 'clicks', 'ask', 'follow', 'zoom', 'halo', 'clickFx', 'keyFx', 'keySound', 'setup', 'own', 'remap']) if (typeof b[k] === 'boolean') out[k] = b[k];
   return out;
 }
 
@@ -148,8 +150,14 @@ export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style
 
 // The road from an address to a film, in the words the app shows.
 export const STAGES = [
-  ['read', 'Read'], ['start', 'Start'], ['learn', 'Learn'], ['plan', 'Plan'], ['shoot', 'Film'], ['write', 'Write'], ['voice', 'Voice'], ['check', 'Check'], ['render', 'Render'],
+  ['read', 'Read'], ['start', 'Start'], ['explore', 'Explore'], ['plan', 'Plan'], ['shoot', 'Record'], ['write', 'Write'], ['voice', 'Voice'], ['check', 'Check'], ['render', 'Render'],
 ];
+
+// The same road as a person sees it: six places to work in, and which steps happen in each.
+export const PHASES = [
+  ['source', 'Source', ['read', 'start']], ['explore', 'Explore', ['explore']], ['story', 'Storyboard', ['plan']], ['record', 'Record', ['shoot']], ['edit', 'Edit', ['write', 'voice', 'check']], ['deliver', 'Deliver', ['render']],
+];
+export const phaseOf = (stage) => PHASES.find((x) => x[2].includes(stage))?.[0] || 'source';
 
 const K = (id, name, note) => ({ id: `kokoro:${id}`, name, note, model: 'kokoro' });
 const Q = (id, name, note) => ({ id: `qwen_custom_voice:${id}`, name, note, model: 'qwen-custom-voice-1.7B' });

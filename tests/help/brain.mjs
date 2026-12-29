@@ -13,15 +13,17 @@ export async function brain(script, { voice = tone, port = 0 } = {}) {
     const system = messages[0].content, last = messages.at(-1).content;
     if (/From a repo you work out/.test(system)) return script.read;
     if (/^You study an app/.test(system)) return script.learn || { summary: 'It is used from its first page.', flows: [], terms: [], avoid: [] };
-    if (/^You direct short product films/.test(system)) return script.plan;
+    if (/^You direct short product films/.test(system)) return typeof script.plan === 'function' ? script.plan(last) : script.plan;
     if (/^You operate an app/.test(system)) {
       const title = system.match(/Scene "(.+?)":/)[1], todo = script.scenes[title], i = (at[title] ??= 0); if (!todo || i >= todo.length) { at[title] = 0; return { steps: [], done: true }; }
       const s = { ...todo[i] }, find = (re) => { const m = last.split('\n').filter((l) => l.startsWith('[') && new RegExp(re).test(l)).at(0); return m ? +m.match(/\[(\d+)\]/)[1] : 0; };
       if (s.on) { s.ref = find(s.on); if (!s.ref) { if (s.maybe) { at[title]++; return answer({ messages }); } return { steps: [{ do: 'wait', seconds: 1, keep: false }] }; } } if (s.onto) s.to = find(s.onto); at[title]++; return { steps: [s], done: at[title] >= todo.length };
     }
-    if (/^You write the narration/.test(system)) { const w = structuredClone(script.write), n = [...last.matchAll(/^SCENE \d+ "(.+?)"\n([\s\S]*?)(?=\n\nSCENE|\n\nWrite about)/gm)]; w.scenes = n.map((m) => { const steps = [...m[2].matchAll(/^ {2}step (\d+):/gm)].map((x) => +x[1]), lines = script.write.scenes[m[1]]; return { title: lines.title || m[1], beats: lines.beats.map(([from, say]) => ({ steps: steps.slice(from, from + 1), say })) }; }); return w; }
+    if (/^You write the narration/.test(system)) { const w = structuredClone(script.write), n = [...last.matchAll(/^SCENE \d+ "(.+?)"\n([\s\S]*?)(?=\n\nSCENE|\n\nAim for about)/gm)]; w.scenes = n.map((m) => { const steps = [...m[2].matchAll(/^ {2}step (\d+):/gm)].map((x) => +x[1]), lines = script.write.scenes[m[1]]; return { title: lines.title || m[1], beats: lines.beats.map(([from, say, look]) => ({ steps: steps.slice(from, from + 1), say, ...(look ? { look } : {}) })) }; }); return w; }
+    if (/^You edit narration for length/.test(system)) return { lines: script.refit || [] };
+    if (/^You prepare product demo films. From an app/.test(system)) return script.pages || script.read;
     if (/^You check narration/.test(system)) return { fixes: [] };
-    if (/^You get web apps running/.test(system)) return script.fix;
+    if (/^You get apps running/.test(system)) return script.fix;
     throw new Error(`nothing to say to: ${system.slice(0, 80)}`);
   };
   const server = createServer(async (req, res) => {

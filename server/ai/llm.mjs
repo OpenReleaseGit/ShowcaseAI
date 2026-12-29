@@ -56,7 +56,8 @@ export function readJson(text) {
 
 const pause = (ms, signal) => new Promise((ok, no) => { const t = setTimeout(ok, ms); signal?.addEventListener('abort', () => { clearTimeout(t); no(signal.reason); }, { once: true }); });
 
-// check(answer) returns the cleaned answer, or throws with words the model can act on.
+// check(answer, tries) returns the cleaned answer, or throws with words the model can act on. Something that is only a
+// matter of taste is worth asking for once more, never worth failing over, so check hears how often it was asked.
 // messages may be a function of whether the model can see the pictures that go with it.
 export async function think({ kind = 'deep', system, messages, check = (x) => x, signal, room = 6000, images = [] }) {
   let rt = await route(kind), last;
@@ -74,7 +75,7 @@ export async function think({ kind = 'deep', system, messages, check = (x) => x,
       if (e.status && e.status < 500 && e.status !== 429 && e.status !== 408) throw e;
       await pause(1500 * 2 ** i, signal); continue;
     }
-    try { return check(readJson(text)); }
+    try { return check(readJson(text), i); }
     catch (e) { last = new Error(`The AI's answer could not be used: ${e.message}`); talk.push({ role: 'assistant', content: text.slice(0, 6000) || '(empty)' }, { role: 'user', content: `That can't be used: ${e.message}. Send the whole corrected JSON object.` }); }
   }
   throw last;

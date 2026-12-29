@@ -11,7 +11,7 @@ import { studio } from './help/film.mjs';
 
 const site = fileURLToPath(new URL('./site', import.meta.url));
 const script = {
-  read: { name: 'Tidy', tagline: 'A list that stays short', what: 'Tidy is a to-do list. It is for people with full days.', web: true, run: { start: 'static' }, features: [] },
+  read: { name: 'Tidy', tagline: 'A list that stays short', what: 'Tidy is a to-do list. It is for people with full days.', ui: 'web', run: { start: 'static' }, features: [] },
   plan: { name: 'Tidy', tagline: 'A list that stays short', scenes: [{ title: 'Add a task', goal: 'Type a task and add it.' }, { title: 'A key', goal: 'Show the key.' }] },
   scenes: { 'Add a task': [{ do: 'type', on: 'textbox', text: 'Call the baker', enter: true, label: 'Write a task' }, { do: 'hover', on: 'button "Add', label: 'Look at the button' }], 'A key': [{ do: 'click', on: 'button "Show key', label: 'Show the key' }] },
   write: { open: { title: 'Tidy', line: 'A list that stays short', say: 'This is Tidy.' }, close: { line: 'Start short', say: 'It is free.' }, scenes: { 'Add a task': { beats: [[0, 'Type it and press Enter.']] }, 'A key': { beats: [[0, 'Keys are blurred.']] } } },
@@ -22,8 +22,9 @@ test('from a folder to a film', { timeout: 280e3 }, async () => {
     await s.call('/api/voice', 'PUT', { provider: 'openrouter', model: 'test/voice', voice: 'one' });
     let p = await s.call('/api/projects', 'POST', { source: site, brief: { length: 30, fps: 30, ask: true } }); const at = `/api/projects/${p.id}`;
     p = await s.until(p.id); assert.equal(p.state, 'ask', p.error?.text); assert.equal(p.ask.what, 'run'); await assert.rejects(s.call(`${at}/go`, 'POST', { from: 'nowhere' }));
-    await s.call(`${at}/go`, 'POST', { from: 'start', run: p.app.run }); p = await s.until(p.id); assert.equal(p.ask?.what, 'plan', p.error?.text);
-    await s.call(`${at}/go`, 'POST', { from: 'shoot', scenes: p.scenes }); p = await s.until(p.id); assert.equal(p.state, 'done', p.error?.text);
+    await s.call(`${at}/go`, 'POST', { run: p.app.run }); p = await s.until(p.id); assert.equal(p.ask?.what, 'plan', p.error?.text);
+    await s.call(`${at}/go`, 'POST', { scenes: p.scenes }); p = await s.until(p.id); assert.equal(p.ask?.what, 'cut', p.error?.text); assert.ok(p.script && !p.film, 'the cut is there to look at before anything is rendered');
+    await s.call(`${at}/go`, 'POST', {}); p = await s.until(p.id); assert.equal(p.state, 'done', p.error?.text);
 
     assert.deepEqual(p.scenes.map((x) => x.stuck), ['', '']); assert.ok(p.scenes[0].steps[0].shown.some((x) => /Call the baker/.test(x))); assert.deepEqual(p.app.colors.accent, [36, 86, 230]);
     assert.ok(!JSON.stringify(s.brain.asked).includes('abcdefghijklmnop') && !JSON.stringify(p).includes('abcdefghijklmnop'), 'a key on screen reaches neither the AI nor the project');

@@ -11,11 +11,14 @@ const bad = (m) => Object.assign(new Error(m), { status: 400 });
 
 export function parse(text) {
   const s = String(text || '').trim().replace(/^["']|["']$/g, '');
-  if (!s) throw bad('Paste a repo address, a folder or a web address.');
+  if (!s) throw bad('Give it a program, a repo address, a folder or a web address.');
   const short = s.match(/^([\w-]+)\/([\w.-]+)$/), ssh = s.match(/^git@([\w.-]+):([\w./-]+?)(?:\.git)?$/);
   if (isAbsolute(s) || /^~[\\/]/.test(s) || /^[a-z]:[\\/]/i.test(s)) {
     const path = s.replace(/^~/, homedir());
-    if (!existsSync(path) || !statSync(path).isDirectory()) throw bad("That folder isn't on this computer.");
+    if (!existsSync(path)) throw bad(PROGRAM.test(path) ? "That program isn't on this computer." : "That folder isn't on this computer.");
+    if (!statSync(path).isDirectory()) return program(path);
+    // A folder that holds a finished program and no code to start is that program.
+    const exe = isCode(path) ? '' : programIn(path, basename(path)); if (exe) return { ...program(exe), name: title(basename(path)) };
     return { kind: 'folder', value: path, name: title(basename(path)) };
   }
   if (short) return { kind: 'repo', value: `https://github.com/${short[1]}/${short[2].replace(/\.git$/, '')}`, name: title(short[2]) };
@@ -31,6 +34,21 @@ export function parse(text) {
   }
   return { kind: 'url', value: u.href, name: title(u.hostname.replace(/^www\./, '').split('.')[0]) };
 }
+const PROGRAM = /\.(exe|lnk|bat|cmd)$/i;
+function program(path) {
+  const file = basename(path);
+  if (/\.(msi|msix|appx|msixbundle)$/i.test(file) || (/\.exe$/i.test(file) && /(^|[^a-z])(setup|installer|install)([^a-z]|$)/i.test(file))) throw bad('That is an installer. Install the app first, then pick the installed app here.');
+  if (!PROGRAM.test(file)) throw bad('That file is not a program. Pick an .exe or a shortcut, or the folder of the app.');
+  return { kind: 'program', value: path, name: title(file.replace(PROGRAM, '')) };
+}
+const MANIFEST = /\.(sln|slnx|csproj|vbproj|fsproj|vcxproj)$|^(package\.json|cargo\.toml|go\.mod|pom\.xml|build\.gradle(\.kts)?|cmakelists\.txt|pubspec\.yaml|manage\.py|requirements\.txt|pyproject\.toml|index\.html)$/i;
+const isCode = (dir) => { try { return readdirSync(dir).some((f) => MANIFEST.test(f)); } catch { return false; } };
+// The program in a folder that is most likely the app: not an uninstaller, not a helper, the biggest near the top.
+export function programIn(dir, name = '') {
+  const found = []; (function go(d, deep) { let items; try { items = readdirSync(d, { withFileTypes: true }); } catch { return; } for (const x of items) { if (x.isDirectory()) { if (deep < 3 && !/^(node_modules|\.git|obj|locales|swiftshader)$/i.test(x.name)) go(join(d, x.name), deep + 1); } else if (/\.exe$/i.test(x.name) && !/unins|setup|install|update|crash|helper|vc_?redist|elevate|squirrel/i.test(x.name)) found.push([join(d, x.name), deep, statSync(join(d, x.name)).size, x.name.toLowerCase().includes(name.toLowerCase().replace(/\s+/g, '')) && name ? 1 : 0]); } })(dir, 0);
+  return found.sort((a, b) => b[3] - a[3] || a[1] - b[1] || b[2] - a[2])[0]?.[0] || '';
+}
+
 const title = (s) => s.replace(/\.git$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_.]+/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase()).trim() || 'Untitled';
 
 const run = (cmd, args, { signal, cwd } = {}) => new Promise((ok, no) => {
@@ -62,7 +80,7 @@ export async function fetchCode(source, dir, { signal } = {}) {
 }
 
 // ---------- Reading ----------
-const TEXT = new Set(['.md', '.mdx', '.txt', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.py', '.rb', '.php', '.go', '.rs', '.java', '.cs', '.html', '.json', '.toml', '.yml', '.yaml', '.erb', '.ejs', '.hbs']);
+const TEXT = new Set(['.md', '.mdx', '.txt', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.py', '.xaml', '.csproj', '.vb', '.rb', '.php', '.go', '.rs', '.java', '.cs', '.html', '.json', '.toml', '.yml', '.yaml', '.erb', '.ejs', '.hbs']);
 export function walk(dir, max = 4000) {
   const out = [];
   (function go(d) {
