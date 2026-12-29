@@ -66,14 +66,14 @@ namespace Showcase
                         if (!bar.IsEmpty && bar.Contains(r) || c.ControlType == ControlType.ScrollBar || c.ControlType == ControlType.Thumb) continue;
                         if (r.Bottom < w.R.T + 48 * film.Scale && Regex.IsMatch(c.AutomationId ?? "", "^(Minimize|Maximize|Restore|Close)$")) continue;
                         if (r.Height < 30 && (c.AutomationId == "Minimize" || c.AutomationId == "Maximize" || c.AutomationId == "Close" || c.AutomationId == "SmallIncrement" || c.AutomationId == "SmallDecrement" || c.AutomationId == "LargeIncrement" || c.AutomationId == "LargeDecrement")) continue;
-                        string role = RoleOf(e), name = c.Name, value = !c.IsPassword && e.GetCachedPropertyValue(ValuePattern.ValueProperty) is string v ? v : ""; bool off = c.IsOffscreen || !canvas.IntersectsWith(r);
+                        string role = RoleOf(e), name = c.Name, key = Regex.IsMatch(c.AutomationId ?? "", @"^\d*$") ? "" : c.AutomationId, value = !c.IsPassword && e.GetCachedPropertyValue(ValuePattern.ValueProperty) is string v ? v : ""; bool off = c.IsOffscreen || !canvas.IntersectsWith(r);
                         if (Keys.IsMatch(name + " " + value) && !off) veils.Add(Rectangle.Intersect(canvas, r));
                         // Under a window that lies on top.
                         if (!off && used.Any(u => u.Contains(new Point(r.X + r.Width / 2, r.Y + r.Height / 2)))) continue;
                         if (role != "")
                         {
                             if (off && role == "menuitem") continue; if (off) more = true;
-                            refs.Add(e); var x = new Bag { ["ref"] = refs.Count, ["role"] = role, ["name"] = Cut(name != "" ? name : c.HelpText != "" ? c.HelpText : c.AutomationId, 90), ["key"] = c.AutomationId, ["rect"] = Box(r) };
+                            refs.Add(e); var x = new Bag { ["ref"] = refs.Count, ["role"] = role, ["name"] = Cut(name != "" ? name : c.HelpText != "" ? c.HelpText : key, 90), ["key"] = key, ["rect"] = Box(r) };
                             if (value != "" && value != name && role != "option") x["value"] = Cut(value, 80); if (off) x["off"] = true; if (!c.IsEnabled) x["disabled"] = true; if (c.IsPassword) x["password"] = true;
                             if (e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty) is ToggleState t && t == ToggleState.On && (role == "checkbox" || role == "button")) x["on"] = true;
                             if (e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty) is bool s && s) x["current"] = true;
@@ -88,9 +88,10 @@ namespace Showcase
                     catch (ElementNotAvailableException) { }
                 }
                 used.Add(Rectangle.FromLTRB(w.R.L, w.R.T, w.R.R, w.R.B));
+                if (w.Menu) break; // while a menu is open, the menu is all there is
             }
             lock (film.Veils) film.Veils = veils; Refs = refs;
-            return new Bag { ["title"] = film.Main != IntPtr.Zero ? Cut(Win.TextOf(film.Main), 90) : "", ["items"] = items, ["popup"] = popup, ["more"] = more, ["size"] = new[] { film.W, film.H } };
+            return new Bag { ["title"] = film.Main != IntPtr.Zero ? Cut(Win.TextOf(film.Main), 90) : "", ["items"] = items, ["popup"] = popup, ["menu"] = popup != null && top.Menu, ["more"] = more, ["size"] = new[] { film.W, film.H } };
         }
         public AutomationElement Of(int n) => n > 0 && n <= Refs.Count ? Refs[n - 1] : throw new Exception("That item is no longer there. Look again.");
         public Bag At(int n) => Within(2500, () =>

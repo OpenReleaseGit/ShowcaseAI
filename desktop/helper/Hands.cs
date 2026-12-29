@@ -23,9 +23,23 @@ namespace Showcase
 
         public Bag Bring(int n) { var e = eyes.Of(n); var s = Way<ScrollItemPattern>(e, ScrollItemPattern.Pattern); if (s != null) Ask(() => s.ScrollIntoView()); return new Bag(); }
 
+        // The classic text box is a window of its own. Letters are sent to it the way a keyboard would.
+        IntPtr box = IntPtr.Zero; int boxOf = -1; AutomationElement boxed;
+        IntPtr BoxOf(AutomationElement e, int n)
+        {
+            if (boxOf == n && ReferenceEquals(boxed, e)) return box; boxOf = n; boxed = e; var h = (IntPtr)Eyes.Within(1500, () => e.Current.NativeWindowHandle, 0); string c = h == IntPtr.Zero ? "" : Win.ClassOf(h);
+            return box = c.IndexOf("Edit", StringComparison.OrdinalIgnoreCase) >= 0 && (Win.Style(h) & 0x800) == 0 ? h : IntPtr.Zero;
+        }
         public Bag Act(Bag q)
         {
-            var e = eyes.Of(Program.Num(q, "ref", 0)); string what = Program.Str(q, "do"), text = Program.Str(q, "text"); var b = Eyes.Within(2000, () => e.Current.BoundingRectangle, System.Windows.Rect.Empty); int x = b.IsEmpty ? -1 : (int)(b.X + b.Width / 2), y = b.IsEmpty ? -1 : (int)(b.Y + b.Height / 2);
+            int num = Program.Num(q, "ref", 0); var e = eyes.Of(num); string what = Program.Str(q, "do"), text = Program.Str(q, "text");
+            if (!film.Front && (what == "value" || what == "empty"))
+            {
+                var h = BoxOf(e, num);
+                if (h != IntPtr.Zero && what == "empty") { Focus(e, -1, -1); Win.SendMessageTimeoutW(h, 0xB1, IntPtr.Zero, (IntPtr)(-1), 2, 800, out _); Win.SendMessageTimeoutW(h, 0x303, IntPtr.Zero, IntPtr.Zero, 2, 800, out _); return new Bag(); }
+                if (h != IntPtr.Zero && text != "") { char ch = text[text.Length - 1]; Win.PostMessageW(h, 0x102, (IntPtr)(ch == '\n' ? '\r' : ch), (IntPtr)1); return new Bag { ["took"] = true }; }
+            }
+            var b = Eyes.Within(2000, () => e.Current.BoundingRectangle, System.Windows.Rect.Empty); int x = b.IsEmpty ? -1 : (int)(b.X + b.Width / 2), y = b.IsEmpty ? -1 : (int)(b.Y + b.Height / 2);
             if (what == "click") Click(e, x, y);
             else if (what == "double") { if (film.Front) { Press(x, y); Press(x, y); } else { var i = Way<InvokePattern>(e, InvokePattern.Pattern); if (i == null || !Ask(() => i.Invoke())) { Post(x, y, 0x201, 1); Post(x, y, 0x202, 0); Post(x, y, 0x203, 1); Post(x, y, 0x202, 0); } } }
             else if (what == "focus") Focus(e, x, y);
@@ -53,8 +67,8 @@ namespace Showcase
             if (c == ControlType.Edit || c == ControlType.Document) { Focus(e, x, y); return; }
             // The classic kinds of window take a mouse's messages at their word, and unlike a request to "invoke", a message
             // never keeps the app busy answering while the dialog it opened is waiting for the next click.
-            string kind = Eyes.Within(800, () => e.Current.FrameworkId, "") ?? ""; bool off = Eyes.Within(800, () => e.Current.IsOffscreen, true);
-            if (x >= 0 && !off && (kind == "WinForm" && c == ControlType.MenuItem || (kind == "WinForm" || kind == "Win32") && (c == ControlType.Button || c == ControlType.CheckBox || c == ControlType.RadioButton || c == ControlType.Hyperlink))) { Post(x, y, 0x200, 0); Thread.Sleep(30); Post(x, y, 0x201, 1); Thread.Sleep(50); Post(x, y, 0x202, 0); return; }
+            string kind = x < 0 ? "" : Win.ClassOf(Under(x, y, out _)); bool forms = kind.StartsWith("WindowsForms10"), off = Eyes.Within(800, () => e.Current.IsOffscreen, true);
+            if (x >= 0 && !off && (forms && c == ControlType.MenuItem || (forms || kind == "Button") && (c == ControlType.Button || c == ControlType.CheckBox || c == ControlType.RadioButton || c == ControlType.Hyperlink))) { Post(x, y, 0x200, 0); Thread.Sleep(30); Post(x, y, 0x201, 1); Thread.Sleep(50); Post(x, y, 0x202, 0); return; }
             var ex = Way<ExpandCollapsePattern>(e, ExpandCollapsePattern.Pattern); var state = ex == null ? ExpandCollapseState.LeafNode : Eyes.Within(800, () => ex.Current.ExpandCollapseState, ExpandCollapseState.LeafNode);
             if (ex != null && state != ExpandCollapseState.LeafNode && (c == ControlType.MenuItem || c == ControlType.ComboBox || c == ControlType.SplitButton)) { if (Ask(() => { if (state == ExpandCollapseState.Expanded) ex.Collapse(); else ex.Expand(); })) return; }
             var t = Way<TogglePattern>(e, TogglePattern.Pattern); if (t != null && (c == ControlType.CheckBox || c == ControlType.Button) && Ask(() => t.Toggle())) return;

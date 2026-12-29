@@ -56,6 +56,7 @@ namespace Showcase
         // ---------- The one on the stage ----------
         static int Actor(string name)
         {
+            ThreadPool.SetMinThreads(24, 24); // an app that does not answer keeps a thread waiting; the next question must not wait for it
             Out = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false), 1 << 16);
             var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
             var film = new Screen(name); var eyes = new Eyes(film); var hands = new Hands(film, eyes); var crew = new List<Process>();

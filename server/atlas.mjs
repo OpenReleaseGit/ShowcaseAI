@@ -21,11 +21,11 @@ const USE = (x) => x.ref && x.role !== 'file';
 export const keyOf = (x) => `${x.role} "${x.name}"`;
 // The screen a look shows, when the map has it.
 export const locate = (atlas, l) => { const b = bones(l); let best = null, top = 0; for (const s of atlas.screens) { const n = like(b, s.bones); if (!sameScreen({ ...l, bones: b }, s) && !(n > 0.88 && b.length > 5 && nameOf(l).slice(0, 60) === s.name && (l.popup?.name || '') === (s.popup?.name || ''))) continue; if (n > top) { top = n; best = s; } } return best; };
-export function chart(atlas, l, from) {
+export function chart(atlas, l, from, by = '') {
   const was = locate(atlas, l); if (was) return [was, false];
   const n = {}; for (const x of l.items) if (x.g) n[x.g] = (n[x.g] || 0) + 1; const rows = {}, uses = [];
   for (const x of l.items) { if (!USE(x)) continue; if (x.g && n[x.g] > 4 && x.at !== 'nav') { (rows[x.g] ||= { role: x.role, n: 0, eg: [], on: keyOf(x) }).n++; if (rows[x.g].eg.length < 3 && x.name) rows[x.g].eg.push(x.name.slice(0, 40)); if (rows[x.g].n > 1) continue; } uses.push({ on: keyOf(x), role: x.role, name: x.name, rect: x.rect, ...(x.at ? { at: x.at } : {}), ...(x.options ? { options: x.options } : {}), ...(x.disabled ? { disabled: true } : {}), ...(x.submit ? { submit: true } : {}), ...(x.href ? { href: x.href } : {}), ...(x.off ? { off: true } : {}) }); }
-  const s = { id: `S${atlas.screens.length + 1}`, name: nameOf(l).slice(0, 60), kind: l.popup?.kind || 'page', url: l.url, title: l.title, size: l.size, popup: l.popup ? { name: l.popup.name, rect: l.popup.rect } : null, on: from?.id || '', bones: bones(l), uses: uses.slice(0, 90), rows: Object.values(rows).filter((r) => r.n > 4), words: l.items.filter((x) => (x.role === 'text' || x.role === 'heading') && !x.off).map((x) => x.name).slice(0, 24) };
+  const s = { id: `S${atlas.screens.length + 1}`, name: (l.popup && !l.popup.name && by ? by : nameOf(l)).slice(0, 60), kind: l.popup?.kind || 'page', url: l.url, title: l.title, size: l.size, popup: l.popup ? { name: l.popup.name, rect: l.popup.rect } : null, on: from?.id || '', bones: bones(l), uses: uses.slice(0, 90), rows: Object.values(rows).filter((r) => r.n > 4), words: l.items.filter((x) => (x.role === 'text' || x.role === 'heading') && !x.off).map((x) => x.name).slice(0, 24) };
   atlas.screens.push(s); return [s, true];
 }
 export const link = (atlas, from, to, on, how = 'click') => { if (from.id !== to.id && !atlas.edges.some((e) => e.from === from.id && e.to === to.id)) atlas.edges.push({ from: from.id, to: to.id, on, how }); };
@@ -60,7 +60,7 @@ const worth = (u, s) => (u.at === 'nav' ? 9 : u.role === 'tab' ? 8 : u.role === 
 // and a way back is always looked up on the map instead of guessed.
 export async function explore(cam, { atlas = blank(), live = false, screens = 26, tries = 70, limit = 170e3, onFind = () => {}, onTry = () => {}, signal } = {}) {
   const end = Date.now() + limit, done = new Set(atlas.dead.map((d) => `${d.at} ${d.on}`)), was = cam.quick; for (const e of atlas.edges) done.add(`${e.from} ${e.on}`); cam.quick = true; let n = 0, lost = 0, off = new Set();
-  const read = async (from) => { const l = await cam.look(), [s, fresh] = chart(atlas, l, from); if (fresh) await onFind(s, l); return [s, l]; };
+  const read = async (from) => { const l = await cam.look(), [s, fresh] = chart(atlas, l, from, from && cam.lastStep?.name); if (fresh) await onFind(s, l); return [s, l]; };
   try {
     let [at, l] = await read(); atlas.home ||= at.id; const base = l.url;
     const press = async (on, how) => { if (how === 'escape') { const r = await cam.step({ do: 'press', key: 'Escape', keep: false }); return !r.error; } const x = find(l.items, on); if (!x?.ref) return false; const r = await cam.step({ do: 'click', ref: x.ref, name: x.name, role: x.role }); return !r.error; };

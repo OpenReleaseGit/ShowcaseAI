@@ -74,7 +74,7 @@ export class Desk extends Recorder {
   // to be on the screen while they are filmed. The person says yes to that first.
   async front(on) { await this.stage.ask('front', { on }); this.isFront = on; await pause(600); }
 
-  async look() { const l = await this.stage.ask('look'); return { url: '', title: l.title || '', items: (l.items || []).map((x) => (x.role === 'option' || x.role === 'treeitem' || (x.role === 'text' && !x.key) ? { ...x, g: x.role } : x)), popup: l.popup ? { rect: l.popup, name: (l.items || []).find((x) => x.role === 'window')?.name || '', kind: 'dialog' } : null, more: !!l.more, size: this.view }; }
+  async look() { const l = await this.stage.ask('look'); return { url: '', title: l.title || '', items: (l.items || []).map((x) => (x.role === 'option' || x.role === 'treeitem' || (x.role === 'text' && !x.key) ? { ...x, g: x.role } : x)), popup: l.popup ? { rect: l.popup, name: l.menu ? '' : (l.items || []).find((x) => x.role === 'window')?.name || '', kind: l.menu ? 'menu' : 'dialog' } : null, more: !!l.more, size: this.view }; }
   fresh() { return this.stage.ask('fresh').catch(() => {}); }
   async changed() { const { changed: c } = await this.stage.ask('state'); return !c || c[2] * c[3] > this.view[0] * this.view[1] * 0.6 ? null : { x: c[0], y: c[1], w: c[2], h: c[3] }; }
   async colors() { return this.last ? colorsOf(this.last) : { ground: null, accent: null }; }

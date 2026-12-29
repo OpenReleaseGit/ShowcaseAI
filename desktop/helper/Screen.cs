@@ -59,9 +59,15 @@ namespace Showcase
                 if (Win.DwmGetInt(h, 14, out int cloak, 4) == 0 && (cloak & 1) != 0) return true; // the app hides it itself
                 var r = Win.Seen(h); if (r.W < 3 || r.H < 3) return true;
                 if ((Win.ExStyle(h) & 0x80000) != 0 && Win.GetLayeredWindowAttributes(h, out int ck, out byte alpha, out int f) && (f & 2) != 0 && alpha < 20) return true;
-                all.Add(new Shown { H = h, R = r, Class = c, Menu = c == "#32768" || c == "ComboLBox" || c == "tooltips_class32" || c.Contains("DropDown"), Owner = Win.GetWindow(h, 4) }); return true;
+                all.Add(new Shown { H = h, R = r, Class = c, Menu = IsMenu(h, c), Owner = Win.GetWindow(h, 4) }); return true;
             }, IntPtr.Zero);
             all.Reverse(); return all;
+        }
+        // A menu or a list that dropped down: a window without a title that floats above the app's own.
+        bool IsMenu(IntPtr h, string c)
+        {
+            if (c == "#32768" || c == "ComboLBox" || c == "tooltips_class32" || c.Contains("DropDown")) return true; long st = Win.Style(h);
+            return Main != IntPtr.Zero && h != Main && (st & 0x80000000L) != 0 && (st & 0xC00000) != 0xC00000 && (Win.ExStyle(h) & 0x8000088L) != 0 && Win.TextOf(h) == "";
         }
         // The app's own window fills the stage. What it opens on top is brought into the picture when it falls outside.
         void Arrange(List<Shown> all)
