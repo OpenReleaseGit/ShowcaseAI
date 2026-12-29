@@ -17,7 +17,7 @@ export async function studio(script, { voice, home = mkdtempSync(join(tmpdir(), 
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { default: script } = await import(pathToFileURL(resolve(process.argv[2]))), [provider = 'openrouter', id = 'kokoro:am_michael'] = (process.argv[3] || '').split('=').filter(Boolean);
-  const s = await studio(script, { voice: brain.speech, home: process.env.FILM_HOME, log: console.log }); let bad = 0;
+  const s = await studio(script, { voice: brain.speech, home: process.env.FILM_HOME, log: console.log }); let bad;
   try {
     if (provider === 'voicebox') { console.log('Setting up Voicebox'); await s.call('/api/voice/setup', 'POST', {}); await s.call('/api/voice', 'PUT', { provider, voice: id }); } else await s.call('/api/voice', 'PUT', { provider: 'openrouter', model: 'test/voice', voice: 'one' });
     const p = await s.call('/api/projects', 'POST', { source: script.source, brief: { ...script.brief, ...JSON.parse(process.env.FILM_BRIEF || '{}') } }), done = await s.until(p.id);

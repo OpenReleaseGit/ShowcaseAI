@@ -1,10 +1,12 @@
 // A small film of a small page through the whole road: server, hidden browser, editing, voice and render.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { presetOf } from '../shared/options.js';
 import { studio } from './help/film.mjs';
 
 const site = fileURLToPath(new URL('./site', import.meta.url));
@@ -39,4 +41,38 @@ test('from a folder to a film', { timeout: 280e3 }, async () => {
     await s.call(`${at}/go`, 'POST', { from: 'check' }); const q = await s.call('/api/projects', 'POST', { source: site, brief: { ask: true } }); assert.equal(q.state, 'new'); await s.until(p.id); assert.equal((await s.until(q.id)).ask?.what, 'run'); p = await s.call(at);
     await s.call(at, 'DELETE'); await assert.rejects(s.call(at)); assert.ok(existsSync(p.film.file), 'the finished film is kept');
   } finally { await s.close(); }
+});
+
+// The studio's road: a platform, the app's manual, a rough outline with a picture, and the person setting the app up first.
+test('a vertical film of an app the person set up by hand', { timeout: 280e3 }, async () => {
+  const SECRET = 'plum-Harbor-4471-kite', head = { 'x-showcase': 'test' }; // nothing about it looks like a key: it is secret because of the field it was typed into
+  const manual = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<!doctype html><title>Tidy manual</title><main><h1>Tidy manual</h1><p>${'Press Enter to add a task to the list. '.repeat(12)}The quokka shortcut clears the list.</p></main>`); });
+  await new Promise((r) => manual.listen(0, '127.0.0.1', r));
+  const s = await studio({ ...script, learn: { summary: 'Tidy keeps a short list.', flows: [{ name: 'Add a task', steps: ['Type into New task', 'Press Enter'], result: 'The task is on the list', needs: '' }], terms: [], avoid: [] }, plan: { ...script.plan, scenes: [{ title: 'Add a task', goal: 'Type a task and add it.', covers: [1] }, { title: 'A key', goal: 'Show the key.', covers: [2, 9] }] } });
+  try {
+    await s.call('/api/voice', 'PUT', { provider: 'openrouter', model: 'test/voice', voice: 'one' });
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), up = await (await fetch(`${s.base}/api/assets`, { method: 'POST', headers: head, body: png })).json();
+    assert.match(up.file, /^[0-9a-f]{12}\.png$/); assert.equal((await fetch(`${s.base}/api/assets`, { method: 'POST', headers: head, body: 'not a picture' })).status, 400); assert.equal((await fetch(`${s.base}/media/inbox/${up.file}`, { headers: head })).status, 200);
+    let p = await s.call('/api/projects', 'POST', { source: site, brief: { ...presetOf('instagram-reel'), length: 20, ask: false, setup: true, intent: 'feature', story: 'Adding a task', docs: `http://127.0.0.1:${manual.address().port}/guide`, outline: [{ text: 'Add a task', image: up.file }, { text: 'Show the key' }], capStyle: 'pop', bg: 'sunset' } }); const at = `/api/projects/${p.id}`;
+    assert.ok(existsSync(join(s.home, 'docs', 'Projects', p.id, 'asset', up.file)), 'the picture moved in with its project');
+    // The app opens and waits for the person. What they do is done in the app.
+    p = await s.until(p.id); assert.equal(p.ask?.what, 'setup', p.error?.text); assert.deepEqual(p.ask.view, [820, 1280]);
+    for (let i = 0; i < 5; i++) await s.call(`${at}/hand`, 'POST', { type: 'key', key: 'Tab' });
+    await s.call(`${at}/hand`, 'POST', { type: 'text', text: SECRET }); await s.call(`${at}/hand`, 'POST', { type: 'key', key: 'Tab' }); await s.call(`${at}/hand`, 'POST', { type: 'key', key: 'Enter' });
+    await assert.rejects(s.call(`${at}/hand`, 'POST', { type: 'nonsense' })); await assert.rejects(s.call(`${at}/hand`, 'POST', { type: 'key', key: 'not a key' }));
+    await s.call(`${at}/go`, 'POST', { ready: true }); p = await s.until(p.id); assert.equal(p.state, 'done', p.error?.text); await assert.rejects(s.call(`${at}/hand`, 'POST', { type: 'key', key: 'Tab' }), 'hands off once the film is being made');
+
+    // The app kept what was typed, and the studio kept none of it: not for the AI, not in the project, not on disk.
+    const sent = JSON.stringify(s.brain.asked); assert.ok(sent.includes('Connected with'), 'the app was filmed signed in'); assert.ok(!sent.includes(SECRET), 'the AI never reads it'); assert.ok(!JSON.stringify(p).includes(SECRET));
+    const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? walk(join(d, f.name)) : [join(d, f.name)])); for (const f of walk(s.home)) if (!/\.(jpg|mp4|wav)$/.test(f) && statSync(f).size < 4e6) assert.ok(!readFileSync(f).includes(SECRET), f);
+    // It learned from the manual, and planned from the outline.
+    assert.ok(sent.includes('quokka'), 'the manual reached the AI'); assert.equal(p.know.summary, 'Tidy keeps a short list.'); assert.deepEqual([p.know.sources.length, p.know.sources[0].title, p.know.missed], [1, 'Tidy manual', []]);
+    assert.ok(sent.includes('Adding a task') && /rough guide/.test(sent) && sent.includes('1. Add a task')); assert.deepEqual(p.scenes.map((x) => x.covers), [[1], [2]]); assert.ok(p.log.some((l) => /cannot look at pictures/.test(l.text)));
+    // The film has the platform's shape, and the keys that were pressed are in it.
+    assert.deepEqual(p.scenes[0].take.size, [820, 1280]); assert.ok(p.scenes[0].take.steps.some((x) => x.keys?.some((k) => k[1] === 'Enter' && k[2]))); assert.ok(p.report.some((r) => r.ok && /Short enough for Instagram Reel/.test(r.text)));
+    const v = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', p.film.file])).streams.find((x) => x.codec_type === 'video'); assert.deepEqual([v.width, v.height, v.r_frame_rate], [1080, 1920, '30/1']);
+    // A look that changes only the picture needs no new footage and no new voice.
+    const spoken = s.brain.asked.filter((x) => x[0] === 'speech').length, takes = p.scenes.map((x) => x.take.id); p = await s.call(`${at}/brief`, 'PUT', { capStyle: 'outline', bg: 'ocean', cursor: 'dot', keyFx: false }); assert.equal(p.fresh, false);
+    await s.call(`${at}/go`, 'POST', { from: 'check' }); p = await s.until(p.id); assert.equal(p.state, 'done', p.error?.text); assert.ok(p.fresh); assert.deepEqual(p.scenes.map((x) => x.take.id), takes); assert.equal(s.brain.asked.filter((x) => x[0] === 'speech').length, spoken);
+  } finally { await s.close(); manual.close(); }
 });

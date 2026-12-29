@@ -70,3 +70,57 @@ test('the printed address beats a port that answers first', async () => {
   writeFileSync(join(root, 'code', 'app.js'), "require('http').createServer((q,r)=>{r.setHeader('content-type','text/html');r.end('x')}).listen(process.env.PORT,'127.0.0.1',()=>setTimeout(()=>console.log('http://localhost:'+process.env.PORT+'/?key=1'),900))");
   const { freePort } = await import('../server/workspace.mjs'), room = new Room(root), port = await freePort(); try { assert.equal(await room.start({ start: 'node app.js', cwd: '', env: {}, port }), `http://localhost:${port}/?key=1`); } finally { await room.stop(); }
 });
+
+// ---------- The studio: platforms, camera, documentation, files ----------
+const { presetOf, matches, frameSize, viewportOf, cleanOutline, sticky, PRESETS } = await import('../shared/options.js'), { cameraOf, viewAt } = await import('../shared/timeline.js'), { lookOf, lookKey, filmOf } = await import('../shared/compose.js');
+test('a platform sets the format, and every value can be changed', () => {
+  assert.deepEqual(presetOf('instagram-reel'), { preset: 'instagram-reel', aspect: '9:16', size: 1080, fps: 30, length: 30 }); assert.deepEqual(presetOf('nope'), { preset: 'custom' });
+  assert.deepEqual([frameSize('9:16', 1080), frameSize('16:9', 2160), frameSize('4:5', 1080), frameSize('1:1', 720)], [[1080, 1920], [3840, 2160], [1080, 1350], [720, 720]]);
+  for (const k of Object.keys(PRESETS)) if (k !== 'custom') assert.ok(matches(cleanBrief(presetOf(k))), k); assert.equal(matches(cleanBrief({ ...presetOf('tiktok'), length: 31 })), false);
+  assert.deepEqual([viewportOf({ aspect: '9:16', viewport: 'auto' }), viewportOf({ aspect: '9:16', viewport: 'mobile' }), viewportOf({ aspect: '16:9' })], [[820, 1280], [430, 860], [1440, 810]]);
+  const b = cleanBrief({ aspect: '7:3', preset: 'nope', intensity: 400, bgColor: 'red', bgImage: '../../etc/passwd', bg: 'sunset', capStyle: 'pop', length: 99999, fxColor: '#ABCDEF', intent: 'feature', follow: 'yes' });
+  assert.deepEqual([b.aspect, b.preset, b.intensity, b.bgColor, b.bgImage, b.bg, b.capStyle, b.length, b.fxColor, b.intent, b.follow], ['16:9', 'youtube', 100, '#1d2b53', '', 'sunset', 'pop', 600, '#abcdef', 'feature', true]);
+});
+test('an outline is a short list of steps', () => {
+  const o = cleanOutline([{ text: '  Go to the   main page ' }, { text: '' }, { image: 'abcdef012345.png' }, { text: 'x', image: '../x.png' }, ...Array.from({ length: 20 }, () => ({ text: 'more' }))]);
+  assert.equal(o.length, 12); assert.deepEqual(o.slice(0, 3), [{ text: 'Go to the main page' }, { text: '', image: 'abcdef012345.png' }, { text: 'x' }]); assert.deepEqual(cleanOutline('no'), []);
+  const kept = sticky(cleanBrief({ story: 'secret plan', signin: 'a / b', docs: 'https://x.y', outline: [{ text: 'a' }], setup: true, capStyle: 'pop' })); assert.equal(kept.capStyle, 'pop'); for (const k of ['story', 'signin', 'docs', 'outline', 'setup', 'context', 'bgImage']) assert.equal(k in kept, false, k);
+});
+test('the camera follows the pointer, as much as the person wants', () => {
+  assert.equal(cameraOf({ style: 'professional', zoom: false }).zoom, 1); assert.equal(cameraOf({ style: 'professional', intensity: 0 }).zoom, 1); assert.ok(cameraOf({ style: 'professional', intensity: 100 }).zoom > cameraOf({ style: 'professional', intensity: 50 }).zoom);
+  const still = film('professional'); still.brief = cleanBrief({ zoom: false }); assert.ok(timeline(still).segs.filter((g) => g.kind === 'scene').every((g) => g.cam.every((c) => c.z === 1)));
+  const seg = { size: [1440, 810], follow: true, cam: [{ from: 0, to: 0, x: 400, y: 300, z: 2 }], clips: [{ at: 0, dur: 5000, a: 0, b: 5000 }] }, far = { cursor: [[0, 700, 300], [5000, 700, 300]] }, v = viewAt(seg, far, 2000);
+  assert.ok(Math.abs(v.x - 498.4) < 0.01 && v.y === 300 && v.z === 2, 'the view goes with a pointer that nears its edge'); assert.equal(viewAt(seg, { cursor: [[0, 450, 320], [5000, 450, 320]] }, 2000).x, 400, 'and stays put while the pointer is well inside');
+  assert.equal(viewAt({ ...seg, follow: false }, far, 2000).x, 400); assert.equal(viewAt({ ...seg, cam: [{ from: 0, to: 0, x: 720, y: 405, z: 1 }] }, far, 2000).x, 720);
+  const edge = viewAt(seg, { cursor: [[0, 1439, 809], [5000, 1439, 809]] }, 2000); assert.ok(edge.x <= 1440 - 360 && edge.y <= 810 - 202.5, 'never past the edge of the window');
+});
+test('keys and transitions land in the film', () => {
+  const p = film('professional'); p.scenes[0].take = { ...take, steps: take.steps.map((s) => (s.n === 3 ? { ...s, keys: [[6910, 'H'], [6930, 'i'], [6960, 'Enter', 1]] } : s)) };
+  const tl = timeline(p), g = tl.segs.find((x) => x.kind === 'scene'); assert.equal(g.keys.length, 3); assert.deepEqual(g.keys.map((k) => k.k), ['H', 'i', 'Enter']); assert.equal(g.keys[2].named, true); assert.ok(g.keys.every((k, i) => k.at >= 0 && k.at <= g.dur && (!i || k.at >= g.keys[i - 1].at))); assert.deepEqual(tl.keys, g.keys.map((k) => g.at + k.at));
+  assert.equal(g.trans, 'rise'); p.brief = cleanBrief({ transition: 'cut' }); assert.equal(timeline(p).segs.find((x) => x.kind === 'scene').trans, 'cut');
+});
+test('the look is the person\'s to choose', () => {
+  const p = film('professional'), look = (b) => { p.brief = cleanBrief(b); return filmOf(p, timeline(p), {}); };
+  const a = look({ bg: 'sunset', capStyle: 'pop', capPos: 'top', capSize: 'xl', cursor: 'dot', keyFx: false, clickFx: false, frame: 'browser' }); assert.deepEqual([a.bg.kind, a.cap, a.fx.cursor, a.fx.keys, a.fx.click, a.frame], ['sunset', { style: 'pop', pos: 'top', scale: 1.65 }, 'dot', false, false, 'browser']);
+  for (const b of [{ bg: 'sunset' }, { bg: 'paper' }, { bg: 'solid', bgColor: '#ffffff' }, { bg: 'solid', bgColor: '#000000' }, { bg: 'gradient', bgColor: '#ffee00', bgColor2: '#102040' }, { bg: 'image' }]) { const l = lookOf(look(b)); assert.ok(l.ink && l.soft, JSON.stringify(b)); }
+  assert.notEqual(lookKey(cleanBrief({ capStyle: 'pop' })), lookKey(cleanBrief({}))); assert.equal(lookKey(cleanBrief({ story: 'x', length: 30 })), lookKey(cleanBrief({})), 'what does not change the picture does not cost a render');
+});
+test('documentation is read as words', async () => {
+  const { links, read } = await import('../server/docs.mjs');
+  assert.deepEqual(links('docs.example.com/start, https://a.b/c#x\nfile:///etc/passwd http://user:pw@x.y/ nonsense https://a.b/c'), ['https://docs.example.com/start', 'https://a.b/c']); assert.equal(links(Array.from({ length: 9 }, (_, i) => `https://d.e/${i}`).join(' ')).length, 4);
+  const r = read('<html><head><title>Tidy &amp; you</title><style>p{}</style></head><body><nav><a href="/nav">Menu</a></nav><h1>Start</h1><p>Press <b>Enter</b> to add.</p><ul><li>One</li><li>Two</li></ul><script>alert(1)</script><a href="next.html#top">Next</a></body></html>', 'https://d.e/guide/index.html');
+  assert.equal(r.title, 'Tidy & you'); assert.match(r.text, /^# Start\nPress Enter to add\.\n\n- One\n- Two/); assert.ok(!/alert|Menu|p\{\}/.test(r.text)); assert.ok(r.hrefs.includes('https://d.e/guide/next.html'));
+});
+test('files the person hands over are checked', async () => {
+  const { keepImage, adopt, assetsOf, unzip, INBOX } = await import('../server/files.mjs'), { existsSync, readFileSync } = await import('node:fs'), { deflateRawSync } = await import('node:zlib');
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]), f = keepImage(png); assert.match(f, /^[0-9a-f]{12}\.png$/); assert.throws(() => keepImage(Buffer.from('<svg onload=alert(1)>')));
+  const b = adopt('aaaaaaaaaaaa', cleanBrief({ bg: 'image', bgImage: f, outline: [{ text: 'One', image: f }, { text: 'Two', image: '0123456789ab.png' }] })); assert.ok(existsSync(join(assetsOf('aaaaaaaaaaaa'), f)) && !existsSync(join(INBOX, f))); assert.deepEqual(b.outline, [{ text: 'One', image: f }, { text: 'Two' }]);
+  assert.equal(adopt('bbbbbbbbbbbb', cleanBrief({ bg: 'image', bgImage: '0123456789ab.png' })).bg, 'auto', 'a picture that is not there is not a backdrop');
+  // A zip written by hand: what a project is made of, and what must never be unpacked.
+  const entries = [['app/index.html', '<h1>Hi</h1>', 8], ['app/.env', 'KEY=1', 0], ['../evil.txt', 'x', 0], ['app/node_modules/x/i.js', 'x', 0], ['app/src/a.js', 'export {}', 0]], locals = [], cds = []; let at = 0;
+  for (const [name, text, method] of entries) { const n = Buffer.from(name), raw = Buffer.from(text), data = method ? deflateRawSync(raw) : raw, h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(method, 8); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(n.length, 26); const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(method, 10); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42); locals.push(h, n, data); cds.push(c, n); at += 30 + n.length + data.length; }
+  const cd = Buffer.concat(cds), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(at, 16);
+  const zip = join(home, 'app.zip'), out = join(home, 'unzipped'); writeFileSync(zip, Buffer.concat([...locals, cd, end])); mkdirSync(out); const root = unzip(zip, out);
+  assert.equal(root, join(out, 'app')); assert.equal(readFileSync(join(root, 'index.html'), 'utf8'), '<h1>Hi</h1>'); assert.ok(existsSync(join(root, 'src', 'a.js'))); for (const gone of [join(root, '.env'), join(root, 'node_modules'), join(home, 'evil.txt'), join(out, '..', 'evil.txt')]) assert.ok(!existsSync(gone), gone);
+  writeFileSync(zip, 'not a zip'); assert.throws(() => unzip(zip, join(home, 'nothing')));
+});

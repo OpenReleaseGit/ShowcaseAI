@@ -4,12 +4,13 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULTS, cleanBrief } from '../shared/options.js';
+import { cleanBrief, sticky } from '../shared/options.js';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { connections } from './ai/llm.mjs';
 import * as openrouter from './ai/openrouter.mjs';
 import { reveal, visit } from './browse.mjs';
 import { cleanRun } from './director.mjs';
+import { IMAGE_MOST, INBOX, adopt, assetsOf, keepImage, keepZip, pickFolder } from './files.mjs';
 import { announce, receive } from './render.mjs';
 import { parse } from './source.mjs';
 import { Projects, Secrets, Settings, dirOf, tell, watch } from './store.mjs';
@@ -19,10 +20,12 @@ import * as voicebox from './voice/voicebox.mjs';
 
 const WEB = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'web', 'dist'), TOKEN = process.env.SHOWCASE_TOKEN || randomBytes(24).toString('base64url');
 const PORT = Number(process.env.PORT || 0) || (process.env.SHOWCASE_DESKTOP ? 0 : 8899);
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.json': 'application/json' };
+const MIME = { '.webp': 'image/webp', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.json': 'application/json' };
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body ?? {})); };
 const oops = (m, status = 400) => Object.assign(new Error(m), { status });
 async function read(req) { const parts = []; let n = 0; for await (const c of req) { n += c.length; if (n > 2e6) throw oops('Too large', 413); parts.push(c); } try { return n ? JSON.parse(Buffer.concat(parts)) : {}; } catch { throw oops('Bad request'); } }
+// Something that is not words: a picture as it is.
+async function blob(req, most) { const parts = []; let n = 0; for await (const c of req) { n += c.length; if (n > most) throw oops('That file is too large.', 413); parts.push(c); } return Buffer.concat(parts); }
 const same = (a) => a.length === TOKEN.length && timingSafeEqual(Buffer.from(a), Buffer.from(TOKEN));
 
 // Files with parts, so films can be scrubbed.
@@ -34,24 +37,34 @@ function file(req, res, path, cache = 'no-store') {
   res.writeHead(206, { ...head, 'content-length': b - a + 1, 'content-range': `bytes ${a}-${b}/${size}` }); createReadStream(path, { start: a, end: b }).pipe(res);
 }
 
-const routes = [], on = (m, p, h) => routes.push([m, new RegExp(`^${p.replace(/:(\w+)/g, '(?<$1>[\\w-]+)')}$`), h]);
-const card = (p) => ({ id: p.id, name: p.name, state: p.state, stage: p.stage, updated: p.updated, source: p.source, film: p.film ? { dur: p.film.dur, at: p.film.at } : null, cover: !!studio.cover(p), colors: p.app?.colors });
+// raw: the handler reads what was sent by itself, because it is a file and not JSON.
+const routes = [], on = (m, p, h, raw) => routes.push([m, new RegExp(`^${p.replace(/:(\w+)/g, '(?<$1>[\\w-]+)')}$`), h, raw]);
+const card = (p) => ({ id: p.id, name: p.name, state: p.state, stage: p.stage, updated: p.updated, source: p.source, film: p.film ? { dur: p.film.dur, at: p.film.at } : null, cover: !!studio.cover(p), colors: p.app?.colors, brief: { preset: p.brief.preset, aspect: p.brief.aspect, intent: p.brief.intent, length: p.brief.length } });
 const full = (p) => { const { tour, ...rest } = p; return { ...rest, fresh: !!p.film && !!p.script && p.film.of === studio.mark(p) && existsSync(p.film.file) }; };
 const account = async () => ({ ...(await connections()), brain: Settings.get('brain', {}) });
 
-on('GET', '/api/state', async () => ({ projects: Projects.list().map(card), account: await account(), voice: await voice.status(), last: { ...DEFAULTS, ...Settings.get('last', {}) }, busy: studio.busy(), theme: Settings.get('theme', '') }));
+on('GET', '/api/state', async () => ({ projects: Projects.list().map(card), account: await account(), voice: await voice.status(), last: cleanBrief(Settings.get('last', {})), busy: studio.busy(), theme: Settings.get('theme', '') }));
 on('POST', '/api/source', ({ b }) => parse(b.text));
-on('POST', '/api/projects', ({ b }) => { const p = Projects.create({ source: parse(b.source), brief: b.brief }), { style, length, size, fps, captions, clicks, ask } = p.brief; Settings.set('last', { style, length, size, fps, captions, clicks, ask }); if (!studio.busy()) studio.go(p.id, 'read'); return full(p); });
+on('POST', '/api/projects', ({ b }) => { const p = Projects.create({ source: parse(b.source), brief: b.brief }); adopt(p.id, p.brief); Projects.save(p); Settings.set('last', sticky(p.brief)); if (!studio.busy()) studio.go(p.id, 'read'); return full(p); });
+// Files the person hands over: a picture for a step of the outline or for the backdrop, the app as a zip, or a folder
+// they point to in the computer's own dialog.
+on('POST', '/api/assets', async ({ req }) => ({ file: keepImage(await blob(req, IMAGE_MOST)) }), true);
+on('POST', '/api/projects/:id/assets', async ({ p, req }) => { Projects.get(p.id); return { file: keepImage(await blob(req, IMAGE_MOST), assetsOf(p.id)) }; }, true);
+on('POST', '/api/upload', async ({ req, u }) => { const r = await keepZip(req, u.searchParams.get('name') || ''); return { ...parse(r.path), name: r.name, path: r.path }; }, true);
+on('POST', '/api/folder', async () => { const path = await pickFolder(); if (path == null) throw oops('This computer has no folder dialog to offer. Type or paste the path of the folder instead.', 501); return { path }; });
 on('GET', '/api/projects/:id', ({ p }) => full(Projects.get(p.id)));
 on('DELETE', '/api/projects/:id', async ({ p }) => { await studio.stop(p.id); Projects.remove(p.id); });
-on('POST', '/api/projects/:id/go', ({ p, b }) => {
+on('POST', '/api/projects/:id/go', async ({ p, b }) => {
   const x = Projects.get(p.id); if (studio.busy()) throw oops('Another film is being made. Wait for it, or stop it first.', 409);
+  if (b.ready) await studio.ready(p.id);
   if (b.run) x.app.run = cleanRun(b.run);
   if (Array.isArray(b.scenes)) { if (!b.scenes.length) throw oops('Keep at least one scene.'); x.scenes = b.scenes.slice(0, 16).map((s) => { const was = x.scenes.find((o) => o.id === s.id); return { ...(was || { id: Math.random().toString(16).slice(2, 14).padEnd(12, '0'), path: '' }), title: String(s.title || 'Scene').slice(0, 48), goal: String(s.goal || '').slice(0, 900), why: was?.why || '' }; }).filter((s) => s.goal.trim()); }
   return full(studio.go(p.id, b.from));
 });
 on('POST', '/api/projects/:id/stop', async ({ p }) => { await studio.stop(p.id); return full(Projects.get(p.id)); });
-on('PUT', '/api/projects/:id/brief', ({ p, b }) => { const x = Projects.get(p.id); x.brief = cleanBrief({ ...x.brief, ...b }); return full(Projects.save(x)); });
+on('PUT', '/api/projects/:id/brief', ({ p, b }) => { const x = Projects.get(p.id); x.brief = adopt(p.id, cleanBrief({ ...x.brief, ...b })); return full(Projects.save(x)); });
+// What the person does to the app while they set it up by hand. It is passed on and forgotten.
+on('POST', '/api/projects/:id/hand', async ({ p, b }) => { await studio.hand(p.id, b); });
 // Words and titles, one at a time. at: "open", "close" or "scene.beat".
 on('PUT', '/api/projects/:id/line', ({ p, b }) => {
   const x = Projects.get(p.id), s = x.script; if (!s) throw oops('There is no script yet.'); if (studio.busy() === p.id) throw oops('Wait until this step is done.', 409); const t = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -59,7 +72,7 @@ on('PUT', '/api/projects/:id/line', ({ p, b }) => {
   return full(Projects.save(x));
 });
 on('PUT', '/api/projects/:id/scene/:scene', ({ p, b }) => { const x = Projects.get(p.id), s = x.scenes.find((k) => k.id === p.scene); if (!s) throw oops('No such scene', 404); if (b.off && x.scenes.filter((k) => !k.off).length < 2) throw oops('A film needs at least one scene.'); s.off = !!b.off; return full(Projects.save(x)); });
-on('POST', '/api/projects/:id/scene/:scene/again', ({ p, b }) => full(studio.reshoot(p.id, p.scene, b.note)));
+on('POST', '/api/projects/:id/scene/:scene/again', ({ p, b }) => full(studio.reshoot(p.id, p.scene, b.note, !!b.ready)));
 on('POST', '/api/projects/:id/voice', ({ p }) => full(studio.revoice(p.id)));
 on('POST', '/api/projects/:id/reveal', ({ p }) => { const f = Projects.get(p.id).film?.file; if (!f || !existsSync(f)) throw oops('The file has been moved or deleted. Render it again.', 404); reveal(f); });
 
@@ -92,10 +105,11 @@ const server = createServer(async (req, res) => {
     if (path === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); res.write(':\n\n'); const off = watch((type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify(type === 'project' ? full(data) : data)}\n\n`)), beat = setInterval(() => res.write(':\n\n'), 20e3); return req.on('close', () => { off(); clearInterval(beat); }); }
     if (path === '/live') { const gone = new AbortController(); res.on('close', () => gone.abort()); const x = await studio.live(+u.searchParams.get('after') || 0, gone.signal); if (gone.signal.aborted) return; if (!x) { res.writeHead(204); return res.end(); } res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'x-seq': String(x.seq) }); return res.end(x.buf); }
     if ((m = /^\/render\/([\w-]+)$/.exec(path)) && req.method === 'POST') { announce(m[1], +u.searchParams.get('n')); await receive(m[1], req); return send(res, 200, {}); }
-    if ((m = /^\/media\/([0-9a-f]{12})\/(take\/[0-9a-f]{12}\/\d+\.jpg|voice\/[0-9a-f]{20}\.wav)$/.exec(path))) return file(req, res, join(dirOf(m[1]), m[2]), m[2].startsWith('voice') || u.searchParams.get('v') ? 'private, max-age=31536000, immutable' : 'no-store');
+    if ((m = /^\/media\/([0-9a-f]{12})\/(take\/[0-9a-f]{12}\/\d+\.jpg|voice\/[0-9a-f]{20}\.wav|asset\/[0-9a-f]{12}\.(?:jpg|png|webp))$/.exec(path))) return file(req, res, join(dirOf(m[1]), m[2]), !m[2].startsWith('take') || u.searchParams.get('v') ? 'private, max-age=31536000, immutable' : 'no-store');
+    if ((m = /^\/media\/inbox\/([0-9a-f]{12}\.(?:jpg|png|webp))$/.exec(path))) return file(req, res, join(INBOX, m[1]), 'private, max-age=31536000, immutable');
     if ((m = /^\/media\/([0-9a-f]{12})\/cover$/.exec(path))) return file(req, res, studio.cover(Projects.get(m[1])) || '', 'no-cache');
     if ((m = /^\/film\/([0-9a-f]{12})$/.exec(path))) return file(req, res, Projects.get(m[1]).film?.file || '');
-    for (const [method, re, h] of routes) if (method === req.method && (m = re.exec(path))) { const out = await h({ p: m.groups || {}, b: /^(POST|PUT)$/.test(method) ? await read(req) : {}, u, req, res }); if (out !== false) send(res, 200, out); return; }
+    for (const [method, re, h, raw] of routes) if (method === req.method && (m = re.exec(path))) { const out = await h({ p: m.groups || {}, b: /^(POST|PUT)$/.test(method) && !raw ? await read(req) : {}, u, req, res }); if (out !== false) send(res, 200, out); return; }
     if (path.startsWith('/api')) return send(res, 404, { error: 'missing' });
     const f = normalize(join(WEB, path === '/' ? 'index.html' : decodeURIComponent(path))); if (!f.startsWith(WEB + sep)) return send(res, 404, {}); file(req, res, existsSync(f) ? f : join(WEB, 'index.html'), path.startsWith('/assets/') ? 'private, max-age=31536000, immutable' : 'no-cache');
   } catch (e) { if (!e.status && e.name !== 'AbortError') console.error(e); if (!res.headersSent) send(res, e.status >= 400 && e.status < 500 ? e.status : 500, { error: e.message, code: e.code }); else res.end(); }

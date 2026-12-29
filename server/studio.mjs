@@ -1,11 +1,14 @@
 // Runs a film from address to file, one stage after the other. Every stage saves what it made, so a film can stop at any
 // point (a question, an error, the app being closed) and go on from there.
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { STAGES } from '../shared/options.js';
+import { PRESETS, STAGES, TYPING, viewportOf } from '../shared/options.js';
 import { timeline } from '../shared/timeline.js';
+import { sees } from './ai/llm.mjs';
 import { Camera } from './camera.mjs';
 import * as director from './director.mjs';
+import { ingest, links } from './docs.mjs';
+import { pictures } from './files.mjs';
 import { render } from './render.mjs';
 import { digest, fetchCode, guessRun } from './source.mjs';
 import { Projects, dirOf, tell, uid } from './store.mjs';
@@ -13,7 +16,7 @@ import * as voice from './voice/index.mjs';
 import { Room } from './workspace.mjs';
 
 const order = STAGES.map(([id]) => id), TURNS = 14;
-const stages = new Map(); // project id -> { room, camera }: the app under review, running
+const stages = new Map(); // project id -> { room, camera, ready }: the app under review, running. ready: the person has set it up
 let job = null; // one film at a time: two would fight over the processor and spoil each other's footage
 export const busy = () => job?.id || null;
 
@@ -42,14 +45,33 @@ export function go(id, from) {
   const stop = new AbortController(); job = { id, stop }; p.state = 'working'; p.error = null; p.ask = null; if (from) p.stage = from; Projects.save(p);
   job.done = run(p, stop.signal).catch((e) => {
     if (stop.signal.aborted) { p.state = 'stopped'; say(p, 'Stopped', 'stop'); } else { console.error(e); p.state = 'failed'; p.error = { text: e.message, code: e.code, tail: String(e.tail || '').trim().split('\n').slice(-14).join('\n') }; say(p, e.message, 'bad'); }
-  }).finally(() => { job = null; if (['done', 'failed', 'stopped'].includes(p.state)) closeStage(id).catch(() => {}); Projects.save(p); if (!closing) next(); });
+  }).finally(() => { job = null; if (['failed', 'stopped'].includes(p.state) || (p.state === 'done' && !kept(p))) closeStage(id).catch(() => {}); Projects.save(p); if (!closing) next(); });
   return p;
 }
+// An app the person signed in to by hand stays open after the film is done, so a scene can be filmed again without
+// signing in again. It closes when another film needs the room, or with the studio.
+const kept = (p) => !!p.brief.setup && !!stages.get(p.id)?.ready;
 // A film that was asked for while another was being made starts by itself.
-function next() { const p = !job && Projects.list().filter((x) => x.state === 'new').at(-1); if (p) go(p.id, 'read'); }
-export async function stop(id) { if (job?.id === id) { job.stop.abort(new DOMException('Stopped', 'AbortError')); await job.done; } else { const p = Projects.get(id); await closeStage(id); if (p.state === 'ask') { p.state = 'stopped'; Projects.save(p); } } }
+// It waits while a person is setting an app up by hand, because starting would close that app.
+function next() { if ([...stages.values()].some((s) => s.camera && s.ready === false)) return; const p = !job && Projects.list().filter((x) => x.state === 'new').at(-1); if (p) go(p.id, 'read'); }
+export async function stop(id) {
+  if (job?.id === id) { job.stop.abort(new DOMException('Stopped', 'AbortError')); await job.done; return; }
+  const p = Projects.get(id); await closeStage(id);
+  // A film that only waited to be set up for one more take goes back to the editing table as it was.
+  if (p.state === 'ask') { if (p.ask?.scene) { p.state = 'done'; p.stage = 'render'; } else p.state = 'stopped'; p.ask = null; Projects.save(p); }
+  if (!closing) next();
+}
 
-const WORK = { read, start, plan, shoot, write, voice: speak, check, render: make };
+// ---------- The person's own hands ----------
+// Whether the app is open and waiting for the person to set it up.
+const waiting = (id) => { const p = Projects.get(id), s = stages.get(id); if (p.state !== 'ask' || p.ask?.what !== 'setup' || !s?.camera || s.camera.page.isClosed()) throw Object.assign(new Error('The app is not open for setting up right now.'), { status: 409 }); return s; };
+// What the person does in the studio's window is done in the app. Nothing of it is kept or written down.
+export const hand = (id, e) => waiting(id).camera.hand(e || {});
+// The person is done: what they typed into key and password fields stays known to the page, so it can be blurred.
+export function ready(id) { const s = waiting(id); s.ready = true; s.camera.hands = false; return s.camera.eval(() => { window.__sc.hands = false; }).catch(() => {}); }
+async function arm(p, cam) { stages.get(p.id).ready = false; cam.hands = true; await cam.eval(() => { window.__sc.hands = true; }).catch(() => {}); }
+
+const WORK = { read, start, learn, plan, shoot, write, voice: speak, check, render: make };
 async function run(p, signal) {
   // Another app that is still open, waiting for an answer, could hold the same port. It opens again when its turn comes.
   await Promise.all([...stages.keys()].filter((id) => id !== p.id).map(closeStage));
@@ -76,7 +98,8 @@ async function read(p, signal) {
 
 // ---------- Start ----------
 async function open(p, signal) {
-  const s = stages.get(p.id) || {}; stages.set(p.id, s); if (s.camera && !s.camera.page.isClosed()) { s.camera.signal = signal; return s.camera; }
+  const s = stages.get(p.id) || {}, view = viewportOf(p.brief); stages.set(p.id, s);
+  if (s.camera && !s.camera.page.isClosed()) { if (String(s.camera.view) === String(view)) { s.camera.signal = signal; return s.camera; } await s.camera.close(); s.camera = null; s.ready = false; }
   let url = p.source.value;
   if (p.source.kind !== 'url') {
     const r = p.app.run, root = join(dirOf(p.id), 'room'); s.room = new Room(root, { say: (l) => note(p, l) });
@@ -84,7 +107,7 @@ async function open(p, signal) {
     const did = JSON.stringify([r.install, r.build, r.cwd]); if (p.ready !== did) { p.ready = null; if (r.install) { say(p, 'Installing what the app needs'); await s.room.run(r.install, { cwd: r.cwd, env: r.env, signal }); } if (r.build) { say(p, 'Building the app'); await s.room.run(r.build, { cwd: r.cwd, env: r.env, signal }); } p.ready = did; Projects.save(p); }
     say(p, 'Starting the app'); url = await s.room.start(r, { signal });
   }
-  say(p, 'Opening it on a hidden screen'); s.camera = await Camera.open(url, { signal }); s.camera.onLive = show; if (s.camera.last) show(s.camera.last); return s.camera;
+  say(p, 'Opening it on a hidden screen'); s.camera = await Camera.open(url, { signal, view, typing: TYPING[p.brief.typing]?.[1] || 1 }); s.camera.onLive = show; if (s.camera.last) show(s.camera.last); return s.camera;
 }
 async function start(p, signal) {
   let cam;
@@ -95,6 +118,8 @@ async function start(p, signal) {
       const same = JSON.stringify(f.run) === JSON.stringify(p.app.run); p.app.run = f.run; p.app.why = f.why; p.ready = null; say(p, f.why, 'know'); if (p.brief.ask && !same) return { what: 'run', again: true };
     }
   }
+  // The person goes first when they asked to: signing in, entering keys, loading their own data.
+  if (p.brief.setup && !stages.get(p.id).ready) { await arm(p, cam); say(p, 'The app is open. Set it up, then carry on', 'know'); return { what: 'setup', view: cam.view }; }
   const words = (l) => l.lines.join('\n'); let first = await cam.look();
   for (let i = 0; i < 12 && first.lines.length < 3; i++) { await cam.settle(1500, 900); first = await cam.look(); }
   const tour = [first], hrefs = await cam.eval(() => [...new Set([...document.querySelectorAll('a[href]')].filter((a) => a.offsetParent && !/log-?out|sign-?out|delete/i.test(a.textContent + a.href)).map((a) => a.href))].slice(0, 30));
@@ -104,16 +129,35 @@ async function start(p, signal) {
   if (p.source.kind === 'url') { p.app = { ...(await director.readPages({ tour: p.tour, brief: p.brief, name: p.name, signal })), colors: p.app.colors }; p.name = p.app.name; say(p, p.app.what, 'know'); }
 }
 
+// ---------- Learn ----------
+// How the app is used, from what its makers wrote and from its own screens, before anything is planned.
+async function learn(p, signal) {
+  const docs = { pages: [], missed: [] }, readme = p.source.kind === 'url' ? '' : ['README.md', 'readme.md', 'README.mdx', 'README.txt', 'README'].map((f) => { try { return readFileSync(join(dirOf(p.id), 'room', 'code', p.source.sub || '', f), 'utf8'); } catch { return ''; } }).find(Boolean) || '';
+  if (readme.trim()) docs.pages.push({ url: 'README', title: 'The readme that comes with the code', text: readme.slice(0, 9000) });
+  if (links(p.brief.docs).length) {
+    say(p, 'Reading the documentation'); const r = await ingest(p.brief.docs, { signal, say: (t) => note(p, t) }); docs.pages.push(...r.pages); docs.missed = r.missed;
+    for (const m of r.missed) say(p, `Could not read ${m.url}: ${m.why}`, 'bad'); if (r.pages.length) say(p, `Read ${r.pages.length} ${r.pages.length === 1 ? 'page' : 'pages'} of documentation`, 'know');
+  }
+  say(p, 'Working out how the app is used'); const k = await director.study({ app: p.app, brief: p.brief, tour: p.tour, docs: docs.pages, signal });
+  p.know = { ...k, sources: docs.pages.map((d) => ({ url: d.url, title: d.title, chars: d.text.length })), missed: docs.missed };
+  say(p, k.flows.length ? `Learned ${k.flows.length} ${k.flows.length === 1 ? 'thing' : 'things'} the app is used for: ${k.flows.map((f) => f.name).join(', ')}` : k.summary, 'know');
+}
+
 // ---------- Plan ----------
 async function plan(p, signal) {
-  say(p, 'Planning the scenes'); const r = await director.plan({ app: p.app, brief: p.brief, tour: p.tour, signal });
+  const drawn = (p.brief.outline || []).some((x) => x.image), images = drawn && (await sees()) ? pictures(p.id, p.brief.outline) : [];
+  if (drawn && !images.length) say(p, 'The AI you connected cannot look at pictures, so it plans from the words of your outline', 'know');
+  say(p, 'Planning the scenes'); const r = await director.plan({ app: p.app, brief: p.brief, tour: p.tour, know: p.know, images, signal });
   p.app.name = r.name; p.app.tagline = r.tagline; p.name = r.name; p.scenes = r.scenes.map((s) => ({ id: uid(), ...s })); p.script = null; say(p, `${p.scenes.length} scenes: ${p.scenes.map((s) => s.title).join(', ')}`, 'know');
   if (p.brief.ask) { p.stage = 'shoot'; return { what: 'plan' }; }
 }
 
 // ---------- Film ----------
 async function shoot(p, signal) {
-  const cam = await open(p, signal); if (p.scenes.every((s) => !s.take)) await cam.go(p.home || '/');
+  const cam = await open(p, signal);
+  // The app the person set up has been closed since. It opens again and waits for them, so nothing is filmed signed out.
+  if (p.brief.setup && !stages.get(p.id).ready) { await arm(p, cam); say(p, 'The app was closed since you set it up. Set it up again, then carry on', 'know'); return { what: 'setup', view: cam.view }; }
+  if (p.scenes.every((s) => !s.take)) await cam.go(p.home || '/');
   for (const [i, s] of p.scenes.entries()) { if (s.take) continue; await film(p, cam, s, p.scenes[i + 1], signal); Projects.save(p); }
   if (!p.scenes.some((s) => s.take)) throw new Error('None of the scenes could be filmed. Add a note about how the app is used, and try again.');
 }
@@ -122,7 +166,7 @@ async function film(p, cam, scene, next, signal, wish = '') {
   cam.begin(dir); cam.rest(true);
   try {
     for (let turn = 0; turn < TURNS && !done && !stuck; turn++) {
-      const look = await cam.look(), a = await director.operate({ app: p.app, scene, next, brief: p.brief, look, talk, left: TURNS - turn, note: wish, signal });
+      const look = await cam.look(), a = await director.operate({ app: p.app, scene, next, brief: p.brief, know: p.know, look, talk, left: TURNS - turn, note: wish, signal });
       for (const c of a.cut) { const s = cam.take.steps.find((x) => x.n === c); if (s) s.keep = false; }
       const did = [];
       for (const s of a.steps) { const r = await cam.step(s); r.n = ++n; if (!r.error && s.label) say(p, s.label, 'act'); did.push(`${r.n}. ${s.do} ${r.name ? `"${r.name}"` : ''} ${r.error ? `FAILED: ${r.error}` : `ok${r.shown.length ? `; now on screen: ${r.shown.slice(0, 8).map((x) => `"${x}"`).join(', ')}` : '; nothing new on screen'}`}`); if (r.error) break; }
@@ -142,7 +186,7 @@ const shot = (p) => p.scenes.filter((s) => s.take);
 // The backdrop takes the app's own colour. One screen may show none of it, so every screen that was filmed is asked.
 function tint(p) { const all = [p.app.colors, ...p.scenes.map((s) => s.colors)].filter(Boolean), bold = all.map((c) => c.accent).filter(Boolean), near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 60, best = bold.map((c) => [c, bold.filter((x) => near(x, c)).length]).sort((a, b) => b[1] - a[1])[0]; p.app.colors = { ground: all.at(-1)?.ground || null, accent: best?.[0] || null }; }
 async function write(p, signal) {
-  p.scenes = shot(p); sweep(p); tint(p); say(p, 'Writing the narration from the footage'); const script = await director.write({ app: p.app, brief: p.brief, scenes: p.scenes, signal });
+  p.scenes = shot(p); sweep(p); tint(p); say(p, 'Writing the narration from the footage'); const script = await director.write({ app: p.app, brief: p.brief, know: p.know, scenes: p.scenes, signal });
   say(p, 'Checking every line against the footage'); await proof(p, script, p.scenes, signal); p.script = script;
 }
 async function proof(p, script, scenes, signal) { const { fixes } = await director.proof({ app: p.app, scenes, script, signal }).catch((e) => { signal.throwIfAborted(); console.error('proof:', e.message); return { fixes: [] }; }); for (const f of fixes) { script.scenes[f.at[0]].beats[f.at[1]].say = f.say; say(p, `Corrected a line: ${f.wrong}`, 'fix'); } }
@@ -171,7 +215,10 @@ export function report(p) {
   // A line without its silences measures faster than running speech, and one of a few words says nothing about speed.
   const fast = tl.lines.filter((l) => { const n = l.text.split(/\s+/).length; return l.file && n > 7 && n / (l.dur / 60000) > 230; }); if (fast.length) add(false, `${fast.length === 1 ? 'One line is' : `${fast.length} lines are`} spoken very fast.`);
   if (!out.some((x) => x.scene)) add(true, 'Every scene reaches its goal'); if (!bad.length) add(true, 'No filler in the narration'); if (!fast.length) add(true, 'Narration at a natural speed'); add(true, 'Keys and passwords kept off screen');
-  const s = Math.round(tl.dur / 1000); add(s <= p.brief.length * 1.35 && s >= p.brief.length * 0.5, `Runs ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); return out;
+  const s = Math.round(tl.dur / 1000), clock = (x) => `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`, to = PRESETS[p.brief.preset]; add(s <= p.brief.length * 1.35 && s >= p.brief.length * 0.5, `Runs ${clock(s)}, asked for ${clock(p.brief.length)}`);
+  if (to?.most) add(s <= to.most, s <= to.most ? `Short enough for ${to.name}` : `Too long for ${to.name}, which takes up to ${clock(to.most)}`);
+  if (to?.aspect && to.aspect !== p.brief.aspect) add(false, `${to.name} expects ${to.aspect}, and this film is ${p.brief.aspect}`);
+  return out;
 }
 async function check(p) { p.report = report(p); for (const r of p.report.filter((x) => !x.ok)) say(p, r.text, 'bad'); say(p, p.report.every((r) => r.ok) ? 'Everything checks out' : 'Checked', 'know'); Projects.save(p); }
 
@@ -181,13 +228,19 @@ export const mark = (p) => { const { at, ...tl } = timeline(p); return `${tl.dur
 
 // ---------- After the first cut ----------
 // Films one scene again, with a note from the person, and writes new words for that scene only.
-export function reshoot(id, sceneId, wish) {
+export function reshoot(id, sceneId, wish, set) {
   const p = Projects.get(id), i = p.scenes.findIndex((s) => s.id === sceneId); if (i < 0) throw Object.assign(new Error('No such scene'), { status: 404 }); if (job) throw Object.assign(new Error('Wait for the current film to finish.'), { status: 409 });
-  const stop = new AbortController(), old = { ...p.scenes[i] }, words = p.script.scenes[i]; job = { id, stop }; p.state = 'working'; p.stage = 'shoot'; p.error = null; Projects.save(p);
+  if (set) ready(id);
+  const stop = new AbortController(), old = { ...p.scenes[i] }, words = p.script.scenes[i]; job = { id, stop }; p.state = 'working'; p.stage = 'shoot'; p.error = null; p.ask = null; Projects.save(p);
+  // The app was closed since the person set it up: it opens again and waits for them before the scene is filmed.
+  if (p.brief.setup && !stages.get(id)?.ready) {
+    job.done = (async () => { const cam = await open(p, stop.signal); await arm(p, cam); p.state = 'ask'; p.ask = { what: 'setup', view: cam.view, scene: sceneId, note: String(wish || '').slice(0, 600) }; })().catch((e) => { p.state = 'done'; p.stage = 'render'; if (!stop.signal.aborted) { console.error(e); p.error = { text: e.message, code: e.code }; } return closeStage(id); }).finally(() => { job = null; Projects.save(p); });
+    return p;
+  }
   job.done = (async () => {
     const cam = await open(p, stop.signal), s = p.scenes[i]; await cam.go(s.path || p.home || '/'); await film(p, cam, s, p.scenes[i + 1], stop.signal, String(wish || '').slice(0, 600)); if (!s.take) throw new Error(`${s.title} could not be filmed: ${s.stuck}`);
-    p.stage = 'write'; Projects.save(p); const one = await director.write({ app: p.app, brief: { ...p.brief, length: Math.max(20, p.brief.length / p.scenes.length) }, scenes: [s], signal: stop.signal }); await proof(p, one, [s], stop.signal); p.script.scenes[i] = one.scenes[0]; p.stage = 'voice'; Projects.save(p); await speak(p, stop.signal); await check(p); p.stage = 'render'; p.state = 'done'; say(p, `${s.title} is ready`, 'done');
-  })().catch((e) => { p.scenes[i] = old; p.script.scenes[i] = words; p.state = 'done'; p.stage = 'render'; if (!stop.signal.aborted) { console.error(e); p.error = { text: e.message, code: e.code }; } }).finally(async () => { job = null; sweep(p); await closeStage(id); Projects.save(p); if (!closing) next(); });
+    p.stage = 'write'; Projects.save(p); const one = await director.write({ app: p.app, brief: { ...p.brief, length: Math.max(20, p.brief.length / p.scenes.length) }, know: p.know, scenes: [s], signal: stop.signal }); await proof(p, one, [s], stop.signal); p.script.scenes[i] = one.scenes[0]; p.stage = 'voice'; Projects.save(p); await speak(p, stop.signal); await check(p); p.stage = 'render'; p.state = 'done'; say(p, `${s.title} is ready`, 'done');
+  })().catch((e) => { p.scenes[i] = old; p.script.scenes[i] = words; p.state = 'done'; p.stage = 'render'; if (!stop.signal.aborted) { console.error(e); p.error = { text: e.message, code: e.code }; } }).finally(async () => { job = null; sweep(p); if (!kept(p)) await closeStage(id); Projects.save(p); if (!closing) next(); });
   return p;
 }
 // Records changed lines, without touching the picture.

@@ -6,6 +6,12 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const R = Math.round;
 const STILL = 420; // the longest the picture may stand still inside an action before the wait is cut out
 
+// How the camera behaves: the style sets the character, the person sets how much of it there is.
+export function cameraOf(b = {}) {
+  const st = STYLES[b.style] || STYLES.professional, on = b.zoom !== false, k = (b.intensity ?? 50) / 50;
+  return { ...st, zoom: on ? clamp(1 + (st.zoom - 1) * k, 1, 3.2) : 1, drift: on ? 0.06 * Math.min(k, 1.6) : 0, follow: b.follow !== false, trans: b.transition || 'auto' };
+}
+
 // The stretches of a take between a and b in which something moves. Loading and waiting shrink to a beat.
 export function lively(take, a, b, still = STILL) {
   const at = [...new Set([a, ...take.frames.filter((t) => t > a && t < b), ...take.cursor.map((c) => c[0]).filter((t) => t > a && t < b), b])].sort((x, y) => x - y), out = [];
@@ -24,7 +30,7 @@ const pieces = (take, s) => {
 
 // Where the camera looks: the middle of the view and how close it is. 1 shows the whole window.
 export function viewOf(rect, [W, H], most) {
-  if (!rect) return { x: W / 2, y: H / 2, z: 1 };
+  if (!rect || !(most > 1)) return { x: W / 2, y: H / 2, z: 1 };
   const [x, y, w, h] = rect, z = clamp(Math.min((W * 0.6) / Math.max(w, 1), (H * 0.52) / Math.max(h, 1)), 1, most);
   if (z < 1.15) return { x: W / 2, y: H / 2, z: 1 };
   return { x: clamp(x + w / 2, W / 2 / z, W - W / 2 / z), y: clamp(y + h / 2, H / 2 / z, H - H / 2 / z), z };
@@ -33,7 +39,7 @@ const holds = (v, rect, [W, H]) => { const m = 0.07, w = W / v.z, h = H / v.z, l
 const around = (a, b) => { const x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]); return [x, y, Math.max(a[0] + a[2], b[0] + b[2]) - x, Math.max(a[1] + a[3], b[1] + b[3]) - y]; };
 
 function sceneOf(scene, script, st) {
-  const { take } = scene, size = take.size, steps = new Map(take.steps.filter((s) => s.keep).map((s) => [s.n, s])), clips = [], looks = [], voice = [], clicks = [], beats = [];
+  const { take } = scene, size = take.size, steps = new Map(take.steps.filter((s) => s.keep).map((s) => [s.n, s])), clips = [], looks = [], voice = [], clicks = [], beats = [], keys = [];
   let at = 0, src = steps.size ? Math.max(0, Math.min(...[...steps.values()].map((s) => s.t0))) : take.frames.at(-1) || 0, first = true, last = null;
   const put = (a, b, dur, cut) => { dur = R(dur); if (dur < 1) return; clips.push({ at, dur, a, b, ...(cut ? { cut: true } : {}) }); at += dur; src = b; };
   const hold = (ms) => put(src, src, ms);
@@ -46,9 +52,11 @@ function sceneOf(scene, script, st) {
     const over = long + opening - want, rate = over > 0 && soft ? clamp(soft / Math.max(soft - over, 1), 1, 2) : 1, real = long - soft + soft / rate + opening, spare = Math.max(0, want - real), before = mine.length ? opening + Math.min(spare * 0.12, 300) : spare + opening, each = mine.length ? (spare + opening - before) / mine.length : 0;
     hold(before);
     mine.forEach((s, i) => {
-      const from = at; let act = null;
+      const from = at, c0 = clips.length; let act = null;
       for (const p of all[i]) { const k = p.soft ? rate : 1, jump = Math.abs(p.a - src) > 60; if (s.click && act == null && s.click >= p.a && s.click <= p.b) act = at + (s.click - p.a) / k; put(p.a, p.b, (p.b - p.a) / k, jump && last && (last.n !== s.n - 1 || s.do === 'open') && p === all[i][0]); }
       if (act != null) clicks.push({ at: R(act), t: s.click });
+      // A key lands in the film where the moment it was pressed ended up. One that was cut out is shown with the next picture.
+      for (const [t, k, named] of s.keys || []) { const mine = clips.slice(c0), c = mine.find((x) => t >= x.a && t <= x.b) || mine.find((x) => x.a > t) || mine.at(-1); if (c) keys.push({ at: R(c.at + clamp((t - c.a) / Math.max(1, c.b - c.a), 0, 1) * c.dur), k, n: s.n, ...(named ? { named: true } : {}) }); }
       const hit = act ?? from + 500;
       if (s.moved) looks.push({ by: R(act != null ? act + 250 : from), rect: null }); else if (s.rect && s.do !== 'open') looks.push({ by: R(hit), rect: s.rect, ...(s.do === 'type' ? { stay: true } : {}) });
       if (!s.moved && s.result && s.do !== 'type' && s.do !== 'hover') { const wide = viewOf(s.result, size, st.zoom).z < 1.15; looks.push({ by: R(wide ? hit + 2300 : Math.min(at + each * 0.5, hit + 1150)), rect: wide ? null : s.result, back: wide }); }
@@ -70,10 +78,11 @@ function sceneOf(scene, script, st) {
   }
   // A held picture is never quite still: with nothing to follow, the camera leans in slowly to where the pointer is.
   for (let i = cam.length - 1; i >= 0; i--) {
-    const a = cam[i], end = (cam[i + 1]?.from ?? at) - 80, from = Math.max(a.to + 200, st.enter * 1000 + 500); if (a.z > 1 || end - from < 2200) continue;
-    const c = cursorAt(take, sourceAt({ clips }, end).t) || [size[0] / 2, size[1] / 2], z = 1 + Math.min(0.06, (end - from) * 0.000012); cam.splice(i + 1, 0, { from: R(from), to: R(end), slow: true, z, x: clamp(c[0], size[0] / 2 / z, size[0] - size[0] / 2 / z), y: clamp(c[1], size[1] / 2 / z, size[1] - size[1] / 2 / z) });
+    const a = cam[i], end = (cam[i + 1]?.from ?? at) - 80, from = Math.max(a.to + 200, st.enter * 1000 + 500); if (!st.drift || a.z > 1 || end - from < 2200) continue;
+    const c = cursorAt(take, sourceAt({ clips }, end).t) || [size[0] / 2, size[1] / 2], z = 1 + Math.min(st.drift, (end - from) * 0.000012); cam.splice(i + 1, 0, { from: R(from), to: R(end), slow: true, z, x: clamp(c[0], size[0] / 2 / z, size[0] - size[0] / 2 / z), y: clamp(c[1], size[1] / 2 / z, size[1] - size[1] / 2 / z) });
   }
-  return { kind: 'scene', id: scene.id, title: script.title, size, clips, cam, voice, clicks, beats, dur: at };
+  keys.sort((a, b) => a.at - b.at);
+  return { kind: 'scene', id: scene.id, title: script.title, size, clips, cam, voice, clicks, keys, beats, dur: at, follow: st.follow };
 }
 
 // Which moment of the take is on screen at t, and the clip it belongs to.
@@ -90,6 +99,18 @@ export function camAt(seg, t) {
   // Zoom moves by ratio, not by amount, so it looks as fast going in as coming out.
   const q = clamp((t - b.from) / (b.to - b.from), 0, 1), p = b.slow ? q * q * (3 - 2 * q) : ease(q), z = a.z * (b.z / a.z) ** p, k = Math.abs(b.z - a.z) < 0.01 ? p : (1 / a.z - 1 / z) / (1 / a.z - 1 / b.z);
   return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z };
+}
+// Where the camera really looks: its planned view, moved just enough to keep the pointer in the picture while it is close.
+// The pointer is averaged over the last half second, so the camera glides after it and never twitches.
+export function viewAt(seg, take, t) {
+  const v = camAt(seg, t); if (!seg.follow || !take || v.z < 1.04) return v;
+  let x = 0, y = 0, sum = 0; const N = 24;
+  for (let k = 0; k < N; k++) { const c = cursorAt(take, sourceAt(seg, Math.max(0, t - k * 20)).t); if (!c) continue; const w = Math.sin((Math.PI * (k + 0.5)) / N) ** 2; x += c[0] * w; y += c[1] * w; sum += w; }
+  if (!sum) return v; x /= sum; y /= sum;
+  // The pointer roams the inner part of the view freely. Only near an edge does the camera go with it.
+  const [W, H] = seg.size, w = W / v.z, h = H / v.z, mx = w * 0.28, my = h * 0.28, near = clamp((v.z - 1.04) / 0.2, 0, 1);
+  const cx = x < v.x - mx ? x + mx : x > v.x + mx ? x - mx : v.x, cy = y < v.y - my ? y + my : y > v.y + my ? y - my : v.y;
+  return { x: clamp(v.x + (cx - v.x) * near, w / 2, W - w / 2), y: clamp(v.y + (cy - v.y) * near, h / 2, H - h / 2), z: v.z };
 }
 export function cursorAt(take, t) {
   const c = take.cursor; if (!c.length) return null; let lo = 0, hi = c.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (c[m][0] <= t) lo = m; else hi = m - 1; }
@@ -113,14 +134,15 @@ export function captions(line) {
 const spokenFor = (say, v) => v?.dur || (say ? Math.max(900, say.split(/\s+/).length * 370) : 0);
 // The whole film: segments that can each be drawn on their own, one after the other.
 export function timeline(p) {
-  const st = STYLES[p.brief.style] || STYLES.professional, s = p.script, out = [], shot = (p.scenes || []).filter((x) => x.take?.frames?.length); if (!s || !shot.length) return { dur: 0, segs: [], cues: [] };
+  const st = cameraOf(p.brief), s = p.script, out = [], shot = (p.scenes || []).filter((x) => x.take?.frames?.length); if (!s || !shot.length) return { dur: 0, segs: [], cues: [] };
   const card = (kind, c, least, lead) => { const said = spokenFor(c.say, c.voice); return { kind, id: kind, title: c.title || '', line: c.line || '', dur: Math.max(least, lead + said + (kind === 'close' ? 1300 : 320)), voice: c.say ? [{ at: lead, dur: said, file: c.voice?.file, gaps: c.voice?.gaps || [], text: c.say }] : [], clicks: [] }; };
   if (s.open) out.push({ ...card('open', s.open, 2400, 520), shot: shot.at(-1).id });
   s.scenes.forEach((sc, i) => { const scene = p.scenes[i]; if (scene?.take?.frames?.length && !scene.off) out.push(sceneOf(scene, sc, st)); });
   if (s.close) out.push({ ...card('close', s.close, 2600, 420), shot: shot.at(-1).id });
-  let at = 0; for (const g of out) { g.at = at; g.enter = st.enter * 1000; at += g.dur; }
+  // Between scenes: the first one rises, one that starts on another page slides in, and one that carries on fades.
+  let at = 0, n = 0; for (const g of out) { g.at = at; g.enter = st.enter * 1000; at += g.dur; if (g.kind !== 'scene') continue; const sc = p.scenes.find((x) => x.id === g.id); g.trans = st.trans !== 'auto' ? st.trans : !n++ ? 'rise' : sc?.path || sc?.take.steps.find((k) => k.keep)?.do === 'open' ? 'slide' : 'fade'; }
   const cues = out.flatMap((g) => g.voice.flatMap((v) => captions(v).map((c) => ({ at: g.at + c.at, end: g.at + c.end, words: c.words.map((w) => ({ w: w.w, at: g.at + w.at })) }))));
-  return { dur: at, segs: out, cues, clicks: out.flatMap((g) => g.clicks.map((c) => g.at + c.at)), lines: out.flatMap((g) => g.voice.map((v) => ({ ...v, at: g.at + v.at }))) };
+  return { dur: at, segs: out, cues, clicks: out.flatMap((g) => g.clicks.map((c) => g.at + c.at)), keys: out.flatMap((g) => (g.keys || []).map((k) => g.at + k.at)), lines: out.flatMap((g) => g.voice.map((v) => ({ ...v, at: g.at + v.at }))) };
 }
 
 const stamp = (ms, sep = ',') => { const n = (x, l = 2) => String(Math.floor(x)).padStart(l, '0'); return `${n(ms / 36e5)}:${n((ms / 6e4) % 60)}:${n((ms / 1000) % 60)}${sep}${n(ms % 1000, 3)}`; };
