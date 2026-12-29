@@ -62,10 +62,6 @@ jobs:
       - run: dotnet build desktop/helper -c Release --nologo
       - run: dotnet build tests/winapp -c Release --nologo
       - run: node --test --test-reporter spec tests/windows.test.mjs
-      - run: |
-          (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').EditionID; (Get-CimInstance Win32_ComputerSystem).HypervisorPresent
-          Get-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM | Out-String; Test-Path C:\Windows\System32\WindowsSandbox.exe; exit 0
-        if: always()
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: desktop, path: shots, if-no-files-found: ignore }
