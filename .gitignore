@@ -3,7 +3,6 @@ web/dist/
 dist/
 desktop/stage/
 desktop/runtime/
-desktop/payload.zip
 *.log
 .env
 runtime/
@@ -12,3 +11,4 @@ desktop/helper/obj/
 tests/winapp/bin/
 tests/winapp/obj/
 shots/
+desktop/*.syso

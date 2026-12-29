@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { cleanBrief, sticky } from '../shared/options.js';
 import * as chatgpt from './ai/chatgpt.mjs';
@@ -17,6 +18,7 @@ import { parse } from './source.mjs';
 import { canStage, installed } from './stage.mjs';
 import { Projects, Secrets, Settings, dirOf, tell, watch } from './store.mjs';
 import * as studio from './studio.mjs';
+import * as update from './update.mjs';
 import * as voice from './voice/index.mjs';
 import * as voicebox from './voice/voicebox.mjs';
 import * as vm from './vm.mjs';
@@ -48,7 +50,7 @@ const full = (p) => { const { tour, ...rest } = p, app = p.kind === 'app' ? p : 
 const shelf = (a) => ({ id: a.id, name: a.name, what: a.app?.tagline || a.app?.what || '', state: a.state, stage: a.stage, source: a.source, atlas: a.atlas, indexed: a.indexed, recipes: a.know?.flows.length || 0, videos: library.films(a).length, updated: a.updated });
 const account = async () => ({ ...(await connections()), brain: Settings.get('brain', {}) });
 
-on('GET', '/api/state', async () => ({ projects: Projects.list().filter((p) => p.kind !== 'app').map(card), apps: library.all().map(shelf), account: await account(), voice: await voice.status(), last: cleanBrief(Settings.get('last', {})), busy: studio.busy(), desk: canStage(), vm: await vm.status(), theme: Settings.get('theme', '') }));
+on('GET', '/api/state', async () => ({ projects: Projects.list().filter((p) => p.kind !== 'app').map(card), apps: library.all().map(shelf), account: await account(), voice: await voice.status(), last: cleanBrief(Settings.get('last', {})), busy: studio.busy(), desk: canStage(), vm: await vm.status(), theme: Settings.get('theme', ''), update: update.status() }));
 on('POST', '/api/source', ({ b }) => parse(b.text));
 // Puts an app in the library and starts to index it. One that is there already is opened as it is.
 on('POST', '/api/apps', ({ b }) => { const source = parse(b.source), was = library.find(source), a = library.ensure(source, b.brief); if (!was && b.name) a.name = String(b.name).slice(0, 60); if (was && b.brief) a.brief = cleanBrief({ ...a.brief, ...b.brief }); Projects.save(a); if (b.index && a.state === 'draft') { if (studio.busy()) a.state = 'new'; else studio.go(a.id, 'read'); Projects.save(a); } return { ...full(a), known: !!was }; });
@@ -103,13 +105,17 @@ on('POST', '/api/openrouter/cancel', () => openrouter.cancel());
 on('DELETE', '/api/openrouter', () => { Secrets.set('openrouter', ''); return account(); });
 on('GET', '/api/models', async () => { const c = await connections(); return { chatgpt: c.chatgpt.on ? (await chatgpt.models()).map((m) => ({ id: m.slug, name: m.displayName })) : [], openrouter: c.openrouter.on ? (await openrouter.models()).map(({ id, name }) => ({ id, name })) : [] }; });
 on('PUT', '/api/brain', async ({ b }) => { Settings.set('brain', ['chatgpt', 'openrouter'].includes(b.provider) ? { provider: b.provider, ...(b.model ? { model: String(b.model) } : {}) } : null); return account(); });
+on('POST', '/api/update', ({ b }) => update.update(!!b.force));
+on('POST', '/api/update/check', () => (update.status().state === 'idle' ? update.check() : update.status()));
+on('POST', '/api/update/look', () => update.look());
+on('POST', '/api/update/seen', () => update.seen());
 on('PUT', '/api/theme', ({ b }) => { Settings.set('theme', ['light', 'dark'].includes(b.theme) ? b.theme : null); });
 
 on('GET', '/api/voice', async () => ({ ...(await voice.status()), choices: await voice.choices(), sayings: Settings.get('sayings', '') }));
 on('PUT', '/api/voice', async ({ b }) => { if (b.sayings != null) Settings.set('sayings', String(b.sayings).slice(0, 4000)); if (b.provider) Settings.set('voice', { provider: b.provider === 'openrouter' ? 'openrouter' : 'local', voice: String(b.voice || ''), speed: Math.min(1.3, Math.max(0.75, +b.speed || 1)), ...(b.model ? { model: String(b.model) } : {}) }); return voice.status(); });
 on('POST', '/api/voice/setup', async ({ b }) => { const say = { note: (text, part) => tell('voice', { text, part }) }; if (b.what === 'voicebox') await voicebox.setup(say); else await voice.setup(say); return voice.status(); });
 on('GET', '/api/voice/sample', async ({ res }) => { const b = await voice.sample(); res.writeHead(200, { 'content-type': 'audio/wav', 'cache-control': 'no-store' }); res.end(b); return false; });
-const LINKS = { voicebox: 'https://github.com/jamiepine/voicebox/releases/latest', credits: 'https://openrouter.ai/settings/credits', chatgpt: 'https://chatgpt.com/settings/usage' };
+const LINKS = { news: 'https://github.com/OpenReleaseGit/ShowcaseAI/releases', voicebox: 'https://github.com/jamiepine/voicebox/releases/latest', credits: 'https://openrouter.ai/settings/credits', chatgpt: 'https://chatgpt.com/settings/usage' };
 on('POST', '/api/visit/:to', ({ p }) => { if (LINKS[p.to]) visit(LINKS[p.to]); });
 
 const server = createServer(async (req, res) => {
@@ -137,6 +143,7 @@ const server = createServer(async (req, res) => {
 library.adopt(); vm.sweep();
 // A film that was being made when the app closed can be picked up again.
 for (const p of Projects.list()) if (p.state === 'working' || p.state === 'ask') { if (p.state === 'working') { p.state = 'stopped'; Projects.save(p); } }
+update.start(studio.busy);
 server.requestTimeout = 0;
 server.listen(PORT, '127.0.0.1', () => {
   const base = `http://127.0.0.1:${server.address().port}`; Object.assign(studio.env, { base, token: TOKEN }); console.log(`SHOWCASE_URL ${base}/?key=${TOKEN}`);
@@ -145,5 +152,5 @@ server.listen(PORT, '127.0.0.1', () => {
 let leaving = false;
 async function leave() { if (leaving) return; leaving = true; setTimeout(() => process.exit(0), 6000).unref(); await Promise.allSettled([studio.closeAll(), voice.stop()]); process.exit(0); }
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, leave);
-// The desktop window holds this pipe open. When it closes, so does everything else.
-if (process.env.SHOWCASE_DESKTOP) { process.stdin.resume(); process.stdin.on('end', leave); process.stdin.on('error', leave); }
+// The desktop window holds this pipe open, and answers on it. When it closes, so does everything else.
+if (process.env.SHOWCASE_DESKTOP) { createInterface({ input: process.stdin }).on('line', update.answer); process.stdin.on('end', leave); process.stdin.on('error', leave); }

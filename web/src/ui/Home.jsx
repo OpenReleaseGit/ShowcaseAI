@@ -4,13 +4,14 @@ import { AppWindow, ArrowRight, Film as FilmIcon, FolderOpen, FolderUp, Github, 
 import { PRESETS, STAGES } from '../../../shared/options.js';
 import { ago, call, canThink, clock, go, openFilm, refresh, set, toast, upload, useStore } from '../lib/api.js';
 import { Btn, Chip, IconBtn, Mark, Notice, Spinner, Switch } from './kit.jsx';
+import { UpdateButton } from './Update.jsx';
 import { VmSwitch } from './Vm.jsx';
 import { Theme } from './Workspace.jsx';
 
 const FOUND = { repo: [Github, 'Repo'], folder: [FolderOpen, 'Project folder'], url: [Globe, 'Web app'], program: [AppWindow, 'Windows program'] };
 export default function Home() {
   const projects = useStore((s) => s.projects), apps = useStore((s) => s.apps), account = useStore((s) => s.account), voice = useStore((s) => s.voice), missing = [!canThink(account) && 'an AI', !voice?.ready && 'a narrator'].filter(Boolean);
-  return <div className="start"><header className="bar-t"><Mark size={18} /><h1>ShowcaseAI</h1><span className="sp" /><Theme /><Btn onClick={() => set({ sheet: 'setup' })}><Settings2 size={14} />Settings</Btn></header>
+  return <div className="start"><header className="bar-t"><Mark size={18} /><h1>ShowcaseAI</h1><span className="sp" /><UpdateButton /><Theme /><Btn onClick={() => set({ sheet: 'setup' })}><Settings2 size={14} />Settings</Btn></header>
     <main id="main" tabIndex={-1}><Open />
       <div className="recent"><section aria-label="Library"><header><h2>Library</h2><span className="dim">{apps.length || ''}</span></header>
         {missing.length > 0 && <Notice kind="warn" icon={<TriangleAlert size={15} />} action={<Btn size="sm" onClick={() => set({ sheet: 'setup' })}>Open settings</Btn>}>Connect {missing.join(' and ')} before the first film.</Notice>}
