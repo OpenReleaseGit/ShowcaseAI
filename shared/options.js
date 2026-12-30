@@ -91,6 +91,9 @@ export const CLICK_STYLES = { ring: 'Ring', pulse: 'Pulse', target: 'Target' };
 // How fast the AI types while it is filmed, as a share of the natural speed.
 export const TYPING = { slow: ['Slow', 1.7], natural: ['Natural', 1], fast: ['Fast', 0.45] };
 
+// What plays under the narrator. All of it is made by the app itself, so it is free to use anywhere.
+export const MUSIC = { none: 'No music', calm: 'Calm', focus: 'Focus', bright: 'Bright', drive: 'Drive', own: 'Your file' };
+
 export const DEFAULTS = {
   // About the app
   context: '', audience: '', must: '', signin: '', docs: '',
@@ -106,6 +109,8 @@ export const DEFAULTS = {
   bg: 'auto', bgColor: '#1d2b53', bgColor2: '#7a4cff', bgImage: '', frame: 'none',
   // Pointer and keys
   cursor: 'arrow', cursorSize: 'm', halo: false, clickFx: true, clickStyle: 'ring', fxColor: '#ff4d3d', keyFx: true, typing: 'natural', clicks: true, keySound: false,
+  // Music, and how loud it is
+  music: 'none', musicVol: 50, musicFile: '', musicName: '',
   // Before filming
   viewport: 'auto',
   ask: true, // stop for a yes at every step a person would want to look at: the commands, the storyboard, the cut
@@ -115,8 +120,8 @@ export const DEFAULTS = {
   setup: false, // let the person use the app first, to sign in or enter keys
 };
 // What is remembered from one video to the next. Never what was said about one particular app.
-export const STICKY = ['style', 'preset', 'aspect', 'size', 'fps', 'length', 'follow', 'zoom', 'intensity', 'transition', 'captions', 'capStyle', 'capPos', 'capSize', 'bg', 'bgColor', 'bgColor2', 'frame', 'cursor', 'cursorSize', 'halo', 'clickFx', 'clickStyle', 'fxColor', 'keyFx', 'typing', 'clicks', 'keySound', 'viewport', 'ask'];
-export const sticky = (b) => Object.fromEntries(STICKY.filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
+export const STICKY = ['style', 'preset', 'aspect', 'size', 'fps', 'length', 'follow', 'zoom', 'intensity', 'transition', 'captions', 'capStyle', 'capPos', 'capSize', 'bg', 'bgColor', 'bgColor2', 'frame', 'cursor', 'cursorSize', 'halo', 'clickFx', 'clickStyle', 'fxColor', 'keyFx', 'typing', 'clicks', 'keySound', 'music', 'musicVol', 'viewport', 'ask'];
+export const sticky = (b) => Object.fromEntries(STICKY.filter((k) => b[k] !== undefined && !(k === 'music' && b[k] === 'own')).map((k) => [k, b[k]]));
 // Choices that only count while filming: changing them later means filming again.
 export const SHOOT_KEYS = ['viewport', 'typing', 'aspect'];
 
@@ -138,11 +143,13 @@ export function cleanBrief(b = {}) {
   if (b.files != null) out.files = cleanFiles(b.files);
   pick('style', STYLES); pick('intent', INTENTS); pick('preset', PRESETS); pick('aspect', ASPECTS); pick('viewport', VIEWPORTS);
   pick('transition', TRANSITIONS); pick('capStyle', CAPTION_STYLES); pick('capPos', CAPTION_SPOTS); pick('capSize', SCALES); pick('cursorSize', SCALES);
-  pick('bg', BACKDROPS); pick('frame', FRAMES); pick('cursor', CURSORS); pick('clickStyle', CLICK_STYLES); pick('typing', TYPING);
+  pick('bg', BACKDROPS); pick('frame', FRAMES); pick('cursor', CURSORS); pick('clickStyle', CLICK_STYLES); pick('typing', TYPING); pick('music', MUSIC);
   if (QUALITIES[b.size]) out.size = +b.size;
   if (RATES.includes(+b.fps)) out.fps = +b.fps;
   if (Number.isFinite(+b.length) && b.length !== '' && b.length != null) out.length = Math.round(Math.min(LENGTH.max, Math.max(LENGTH.min, +b.length)));
   if (Number.isFinite(+b.intensity) && b.intensity !== '' && b.intensity != null) out.intensity = Math.round(Math.min(100, Math.max(0, +b.intensity)));
+  if (Number.isFinite(+b.musicVol) && b.musicVol !== '' && b.musicVol != null) out.musicVol = Math.round(Math.min(100, Math.max(0, +b.musicVol)));
+  if (/^[0-9a-f]{12}\.mp3$/.test(b.musicFile || '')) { out.musicFile = b.musicFile; out.musicName = text(b.musicName, 60); }
   for (const k of ['bgColor', 'bgColor2', 'fxColor']) if (HEX.test(b[k] || '')) out[k] = b[k].toLowerCase();
   if (FILE.test(b.bgImage || '')) out.bgImage = b.bgImage;
   for (const k of ['captions', 'clicks', 'ask', 'follow', 'zoom', 'halo', 'clickFx', 'keyFx', 'keySound', 'setup', 'own', 'vm', 'remap']) if (typeof b[k] === 'boolean') out[k] = b[k];
@@ -158,9 +165,9 @@ export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style
 export const JOBS = [
   ['setup', 'Engineer', 'Reads the code, installs what is missing and gets the app running'],
   ['map', 'Guide', 'Labels the pages of the index and keeps the written site map up to date'],
-  ['direct', 'Director', 'Learns how the app is used and writes the storyboard'],
+  ['direct', 'Director', 'Learns how the app is used, writes the storyboard and looks over the footage'],
   ['drive', 'Driver', 'Looks at the screen, plans a few steps ahead and uses the app'],
-  ['write', 'Writer', 'Writes the narration and checks it against the footage'],
+  ['write', 'Writer', 'Writes the narration, checks it against the footage and writes the title and description'],
 ];
 export const STAGES = [
   ['read', 'Read'], ['start', 'Start'], ['explore', 'Explore'], ['plan', 'Plan'], ['shoot', 'Record'], ['write', 'Write'], ['voice', 'Voice'], ['check', 'Check'], ['render', 'Render'],

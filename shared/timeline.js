@@ -59,10 +59,10 @@ function sceneOf(scene, script, st) {
   // Asks the camera to be on something between two moments. The later a wish is made, the more it weighs.
   const aim = (from, to, rect, why) => want.push({ from: R(from), to, rect, why });
   for (const beat of script.beats) {
-    const mine = beat.steps.map((n) => steps.get(n)).filter(Boolean), said = beat.voice?.dur || Math.max(900, beat.say.split(/\s+/).length * 370), start = at, all = mine.map((s) => pieces(take, s)), long = all.flat().reduce((n, p) => n + p.b - p.a, 0), soft = all.flat().filter((p) => p.soft).reduce((n, p) => n + p.b - p.a, 0), opening = first ? st.enter * 700 : 0;
+    const mine = beat.steps.map((n) => steps.get(n)).filter(Boolean), mute = !beat.say?.trim(), said = mute ? 0 : beat.voice?.dur || Math.max(900, beat.say.split(/\s+/).length * 370), start = at, all = mine.map((s) => pieces(take, s)), long = all.flat().reduce((n, p) => n + p.b - p.a, 0), soft = all.flat().filter((p) => p.soft).reduce((n, p) => n + p.b - p.a, 0), opening = first ? st.enter * 700 : 0;
     // The words wait for the picture: a click that opens something is under way before the line about it begins.
-    const shows = mine[0]?.moved && mine[0].click ? opening + all[0].reduce((n, p) => n + clamp(mine[0].click - p.a, 0, p.b - p.a), 0) : 0, lead = R(clamp(shows - 700, first ? 260 : 60, first ? 1100 : 700)), need = lead + said + 260;
-    voice.push({ at: at + lead, dur: said, file: beat.voice?.file, gaps: beat.voice?.gaps || [], text: beat.say });
+    const shows = mine[0]?.moved && mine[0].click ? opening + all[0].reduce((n, p) => n + clamp(mine[0].click - p.a, 0, p.b - p.a), 0) : 0, lead = R(clamp(shows - 700, first ? 260 : 60, first ? 1100 : 700)), need = mute ? 0 : lead + said + 260; // a line without words is only its picture
+    voice.push({ at: at + lead, dur: said, file: mute ? undefined : beat.voice?.file, gaps: beat.voice?.gaps || [], text: beat.say || '' });
     // More picture than words: typing and settling run faster, up to twice, clicks never do. More words than picture: the result stays.
     const over = long + opening - need, rate = over > 0 && soft ? clamp(soft / Math.max(soft - over, 1), 1, 2) : 1, real = long - soft + soft / rate + opening, spare = Math.max(0, need - real), before = mine.length ? opening + Math.min(spare * 0.12, 300) : spare + opening, each = mine.length ? (spare + opening - before) / mine.length : 0;
     hold(before);
@@ -84,6 +84,7 @@ function sceneOf(scene, script, st) {
       }
       last = s; hold(each);
     });
+    if (beat.pause > 0) hold(Math.min(8000, beat.pause));
     beats.push({ at: start, dur: at - start }); first = false;
     // What the line is about: on screen before the first step of it, or only once a step has brought it up.
     if (beat.look === '*') aim(start, at, null, 'line');
@@ -179,6 +180,20 @@ export function timeline(p) {
   return { dur: at, segs: out, cues, clicks: out.flatMap((g) => g.clicks.map((c) => g.at + c.at)), keys: out.flatMap((g) => (g.keys || []).map((k) => g.at + k.at)), lines: out.flatMap((g) => g.voice.map((v) => ({ ...v, at: g.at + v.at }))) };
 }
 
+// How loud the music is over the film, as points of [ms, share]. It steps back before a line starts, comes up again when
+// nothing is said for a while, and fades at both ends. The preview and the render both go by it.
+const LOW = 0.3, DOWN = 350, UP = 700;
+export const along = (pts, t) => { let i = 0; while (i < pts.length - 1 && pts[i + 1][0] <= t) i++; const a = pts[i], b = pts[i + 1]; return !b || t <= a[0] ? a[1] : a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0]); };
+// The slider of the music as a factor. Halfway sits well below a voice.
+export const musicGain = (v) => (v / 100) ** 1.5 * 0.85;
+export function swell(tl) {
+  const dur = tl.dur, said = []; for (const l of [...(tl.lines || [])].sort((a, b) => a.at - b.at)) { if (!(l.dur > 0)) continue; const p = said.at(-1); if (p && l.at - p[1] < DOWN + UP + 500) p[1] = Math.max(p[1], l.at + l.dur); else said.push([l.at, l.at + l.dur]); }
+  const duck = [[-1e6, 1]]; for (const [a, b] of said) duck.push([a - DOWN, 1], [a, LOW], [b, LOW], [b + UP, 1]); duck.push([1e9, 1]);
+  const end = Math.max(0, dur - 1800), marks = [...new Set([0, Math.min(500, dur), end, dur, ...duck.map((x) => x[0])])].filter((t) => t >= 0 && t <= dur).sort((a, b) => a - b);
+  return marks.map((t) => [t, along(duck, t) * clamp(t / 500, 0, 1) * clamp((dur - t) / Math.max(1, dur - end), 0, 1)]);
+}
+
 const stamp = (ms, sep = ',') => { const n = (x, l = 2) => String(Math.floor(x)).padStart(l, '0'); return `${n(ms / 36e5)}:${n((ms / 6e4) % 60)}:${n((ms / 1000) % 60)}${sep}${n(ms % 1000, 3)}`; };
 export const srt = (tl) => tl.cues.map((c, i) => `${i + 1}\n${stamp(c.at)} --> ${stamp(c.end)}\n${c.words.map((w) => w.w).join(' ')}\n`).join('\n');
+export const vtt = (tl) => `WEBVTT\n\n${tl.cues.map((c) => `${stamp(c.at, '.')} --> ${stamp(c.end, '.')}\n${c.words.map((w) => w.w).join(' ')}\n`).join('\n')}`;
 export const chapters = (tl) => tl.segs.filter((g) => g.kind !== 'close').map((g) => { const s = Math.floor(g.at / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} ${g.kind === 'open' ? 'Intro' : g.title}`; }).join('\n');

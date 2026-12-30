@@ -31,15 +31,21 @@ test('from a folder to a film', { timeout: 280e3 }, async () => {
     assert.ok(p.fresh && existsSync(p.film.file) && existsSync(p.film.file.replace('.mp4', '.srt')));
     const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', p.film.file])).streams, v = probe.find((x) => x.codec_type === 'video'), a = probe.find((x) => x.codec_type === 'audio'); assert.deepEqual([v.width, v.height, v.r_frame_rate, v.pix_fmt], [1920, 1080, '30/1', 'yuv420p']); assert.ok(Math.abs(v.duration * 1000 - p.film.dur) < 50 && Math.abs(v.duration - a.duration) < 0.1);
 
+    // What goes out with it, and the way back.
+    assert.equal(p.kit.title, 'A short list, start to finish'); assert.ok(p.thumb && statSync(p.film.file.replace('.mp4', '.jpg')).size > 20e3); assert.match(readFileSync(p.film.file.replace('.mp4', '.txt'), 'utf8'), /How it does it\.[\s\S]+0:00 Intro[\s\S]+Tags: to-do, list/); assert.equal((await fetch(`${s.base}/media/${p.id}/thumb`, { headers: { 'x-showcase': 'test' } })).headers.get('content-type'), 'image/jpeg');
+    const words = p.script.scenes[0].beats[0].say; p = await s.call(`${at}/line`, 'POST', { do: 'reword', at: '0.0', wish: 'Shorter' }); assert.deepEqual([p.script.scenes[0].beats[0].say, p.history.undo, p.fresh], ['Said another way.', 1, false]); p = await s.call(`${at}/undo`, 'POST', {}); assert.deepEqual([p.script.scenes[0].beats[0].say, p.history.undo, p.history.redo, p.fresh], [words, 0, 1, true]); await assert.rejects(s.call(`${at}/undo`, 'POST', {}));
     // A changed line costs one recording and only the segments it touches.
     const spoken = () => s.brain.asked.filter((x) => x[0] === 'speech').length, before = spoken(), parts = () => readdirSync(join(s.home, 'docs', 'Projects', p.id, 'render')).filter((f) => /^[0-9a-f]{20}\.mp4$/.test(f)), was = parts();
     p = await s.call(`${at}/line`, 'PUT', { at: '1.0', say: 'Anything that looks like a key is blurred.' }); assert.equal(p.fresh, false); await assert.rejects(s.call(`${at}/line`, 'PUT', { at: '1.0', say: ' ' }));
+    await s.call(`${at}/brief`, 'PUT', { music: 'calm' });
     await s.call(`${at}/go`, 'POST', { from: 'voice' }); p = await s.until(p.id); assert.equal(p.state, 'done', p.error?.text); assert.equal(spoken(), before + 1); assert.ok(parts().filter((f) => was.includes(f)).length >= 2);
     // One scene filmed again, with a note, leaves the other alone.
     const [one, two] = p.scenes.map((x) => x.take.id); await s.call(`${at}/scene/${p.scenes[0].id}/again`, 'POST', { note: 'Slower' }); p = await s.until(p.id); assert.equal(p.error, null); assert.notEqual(p.scenes[0].take.id, one); assert.equal(p.scenes[1].take.id, two);
     p = await s.call(`${at}/scene/${p.scenes[0].id}`, 'PUT', { off: true }); await assert.rejects(s.call(`${at}/scene/${p.scenes[1].id}`, 'PUT', { off: true })); assert.match(readFileSync(p.film.file.replace('.mp4', '.srt'), 'utf8'), /This is Tidy/);
     // Asked for while another one is being made: it starts when that one is done.
     await s.call(`${at}/go`, 'POST', { from: 'check' }); const q = await s.call('/api/projects', 'POST', { source: site, brief: { ask: true } }); assert.equal(q.state, 'new'); await s.until(p.id); assert.equal((await s.until(q.id)).ask?.what, 'plan', 'the same code asks for its commands only once'); p = await s.call(at);
+    // Another shape: from the same footage, or with the storyboard waiting to be filmed again.
+    const c = await s.call(`${at}/copy`, 'POST', { preset: 'x' }), r = await s.call(`${at}/copy`, 'POST', { preset: 'youtube-short', again: true, name: 'Tidy, short' }); assert.deepEqual([c.state, c.film ?? null, c.scenes.length, c.brief.preset], ['done', null, 2, 'x']); assert.ok(readdirSync(join(s.home, 'docs', 'Projects', c.id, 'take')).length); assert.deepEqual([r.name, r.state, r.ask.what, r.brief.aspect, r.scenes.map((x) => x.take)], ['Tidy, short', 'ask', 'plan', '9:16', [null, null]]);
     await s.call(at, 'DELETE'); await assert.rejects(s.call(at)); assert.ok(existsSync(p.film.file), 'the finished film is kept');
   } finally { await s.close(); }
 });

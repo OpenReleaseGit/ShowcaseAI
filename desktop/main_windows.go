@@ -117,6 +117,26 @@ func leash(cmd *exec.Cmd) {
 	}
 }
 
+type flashInfo struct {
+	size    uint32
+	window  uintptr
+	flags   uint32
+	count   uint32
+	timeout uint32
+}
+
+// The taskbar button flashes until the window is looked at. Nothing happens when it is in front.
+func (u *updater) ring() {
+	<-u.shown
+	user := windows.NewLazySystemDLL("user32.dll")
+	if h, _, _ := user.NewProc("GetForegroundWindow").Call(); h == u.window {
+		return
+	}
+	f := flashInfo{window: u.window, flags: 2 | 12, count: 3}
+	f.size = uint32(unsafe.Sizeof(f))
+	user.NewProc("FlashWindowEx").Call(uintptr(unsafe.Pointer(&f)))
+}
+
 func run() error {
 	data := stateDir()
 	key, e := deviceKey(data)
@@ -166,6 +186,8 @@ func run() error {
 				ready <- u
 			} else if strings.HasPrefix(s.Text(), "SHOWCASE_UPDATE ") {
 				go up.answer(s.Text(), stdin)
+			} else if s.Text() == "SHOWCASE_RING" {
+				go up.ring()
 			} else {
 				fmt.Fprintln(log, s.Text())
 			}

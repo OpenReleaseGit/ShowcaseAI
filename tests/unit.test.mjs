@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 const home = mkdtempSync(join(tmpdir(), 'showcase-u-')); Object.assign(process.env, { SHOWCASE_HOME: join(home, 'docs'), SHOWCASE_STATE: join(home, 'state') });
 const { parse, secretFile, guessRun, digest } = await import('../server/source.mjs'), { readJson, choose } = await import('../server/ai/llm.mjs'), { FILLER, cleanRun, beatsOf } = await import('../server/director.mjs'), { spoken } = await import('../server/voice/index.mjs'), { roomEnv } = await import('../server/workspace.mjs'), { seal, unseal } = await import('../server/store.mjs');
-const { timeline, captions, lively, viewOf, srt, chapters, camAt } = await import('../shared/timeline.js'), { cleanBrief } = await import('../shared/options.js'), { readWav, writeWav, tidy, pauses, resample } = await import('../shared/wave.js'), { paint } = await import('../shared/compose.js');
+const { timeline, along, captions, lively, swell, viewOf, srt, chapters, camAt } = await import('../shared/timeline.js'), { cleanBrief } = await import('../shared/options.js'), { readWav, writeWav, tidy, pauses, resample } = await import('../shared/wave.js'), { paint } = await import('../shared/compose.js');
 
 test('addresses', () => {
   assert.deepEqual(parse('you/my-app'), { kind: 'repo', value: 'https://github.com/you/my-app', name: 'My App' });
@@ -134,13 +134,26 @@ test('documentation is read as words', async () => {
   const r = read('<html><head><title>Tidy &amp; you</title><style>p{}</style></head><body><nav><a href="/nav">Menu</a></nav><h1>Start</h1><p>Press <b>Enter</b> to add.</p><ul><li>One</li><li>Two</li></ul><script>alert(1)</script><a href="next.html#top">Next</a></body></html>', 'https://d.e/guide/index.html');
   assert.equal(r.title, 'Tidy & you'); assert.match(r.text, /^# Start\nPress Enter to add\.\n\n- One\n- Two/); assert.ok(!/alert|Menu|p\{\}/.test(r.text)); assert.ok(r.hrefs.includes('https://d.e/guide/next.html'));
 });
+test('lines come and go without losing footage', async () => {
+  const { Projects } = await import('../server/store.mjs'), edit = await import('../server/edit.mjs'), f = film('professional'), p = Object.assign(Projects.create({ source: { kind: 'url', value: 'http://localhost', name: 'Tidy' }, brief: {} }), { scenes: f.scenes, script: f.script }), beats = () => p.script.scenes[0].beats, steps = () => beats().flatMap((b) => b.steps).join(), was = [steps(), beats().length, JSON.stringify(timeline(p))];
+  edit.change(p.id, 'add', (x) => edit.addLine(x, '0.0')); assert.equal(beats()[1].say, ''); assert.equal(JSON.stringify(timeline(p).lines.filter((l) => l.text)), JSON.stringify(JSON.parse(was[2]).lines), 'a line without words takes no time');
+  const long = timeline(p).dur; edit.change(p.id, 'pause', () => { beats()[1].pause = 2000; }); assert.equal(timeline(p).dur, long + 2000);
+  for (let n = beats().length; n > 1; n--) edit.change(p.id, 'remove', (x) => edit.dropLine(x, `0.${n % 2 ? n - 1 : 0}`)); assert.equal(steps(), was[0], 'what was shown stays in the film'); edit.change(p.id, 'remove', (x) => edit.dropLine(x, '0.0')); assert.deepEqual([beats().length, beats()[0].say], [1, '']); assert.ok(timeline(p).dur > 0);
+  assert.ok(edit.depth(p.id).undo > 3); while (edit.depth(p.id).undo) edit.undo(p.id); assert.deepEqual([steps(), beats().length, JSON.stringify(timeline(p))], was); edit.undo(p.id, true); assert.equal(beats().length, was[1] + 1); assert.throws(() => { for (;;) edit.undo(p.id, true); }, /nothing to redo/);
+  edit.change(p.id, 'told', (x) => { x.brief.story = 'New words'; }); assert.equal(edit.undo(p.id).brief.story, 'New words', 'undo is for the cut, not for what was asked');
+});
+test('music makes room for the narrator', () => {
+  const at = (pts, t) => Math.round(along(pts, t) * 100) / 100, pts = swell({ dur: 20000, lines: [{ at: 3000, dur: 2000 }, { at: 5600, dur: 1400 }, { at: 12000, dur: 1000 }] });
+  assert.deepEqual([0, 1500, 3000, 5300, 7000, 9000, 12500, 16000, 20000].map((t) => at(pts, t)), [0, 1, 0.3, 0.3, 0.3, 1, 0.3, 1, 0]); assert.ok(pts.every((x, i) => !i || x[0] > pts[i - 1][0]));
+  assert.ok(swell({ dur: 900, lines: [{ at: 0, dur: 900 }] }).every(([, k]) => k >= 0 && k <= 1)); assert.deepEqual([cleanBrief({ music: 'own', musicFile: '../x.mp3', musicVol: 900 }).musicFile, cleanBrief({ musicVol: 900 }).musicVol, cleanBrief({ music: 'x' }).music], ['', 100, 'none']);
+});
 test('files the person hands over are checked', async () => {
   const { keepImage, adopt, assetsOf, unzip, INBOX } = await import('../server/files.mjs'), { existsSync, readFileSync } = await import('node:fs'), { deflateRawSync } = await import('node:zlib');
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]), f = keepImage(png); assert.match(f, /^[0-9a-f]{12}\.png$/); assert.throws(() => keepImage(Buffer.from('<svg onload=alert(1)>')));
   const b = adopt('aaaaaaaaaaaa', cleanBrief({ bg: 'image', bgImage: f, outline: [{ text: 'One', image: f }, { text: 'Two', image: '0123456789ab.png' }] })); assert.ok(existsSync(join(assetsOf('aaaaaaaaaaaa'), f)) && !existsSync(join(INBOX, f))); assert.deepEqual(b.outline, [{ text: 'One', image: f }, { text: 'Two' }]);
   assert.equal(adopt('bbbbbbbbbbbb', cleanBrief({ bg: 'image', bgImage: '0123456789ab.png' })).bg, 'auto', 'a picture that is not there is not a backdrop');
   // What goes with the instructions: pictures and anything that is text. A web page is kept as its words.
-  const { keepFile, texts, pictures } = await import('../server/files.mjs'), note = keepFile(Buffer.from('<h1>Plan</h1><script>x</script><p>Start calm</p>'), 'C:\\me\\plan.html'.split('\\').at(-1)), shot = keepFile(png, 'shot.png'); assert.equal(note.name, 'plan.html'); assert.throws(() => keepFile(Buffer.from('%PDF-1.7 x'), 'a.pdf'), /text files/); assert.throws(() => keepFile(Buffer.from([0, 1, 255, 254]), 'a.bin'));
+  const { keepFile, texts, pictures } = await import('../server/files.mjs'), note = await keepFile(Buffer.from('<h1>Plan</h1><script>x</script><p>Start calm</p>'), 'C:\\me\\plan.html'.split('\\').at(-1)), shot = await keepFile(png, 'shot.png'); assert.equal(note.name, 'plan.html'); await assert.rejects(keepFile(Buffer.from('%PDF-1.7 x'), 'a.pdf'), /PDF could not be read/); await assert.rejects(keepFile(Buffer.from([0, 1, 255, 254]), 'a.bin'), /text files/);
   const w = adopt('cccccccccccc', cleanBrief({ files: [note, shot, { file: '0123456789ab.txt', name: 'gone' }, { file: '../x.txt' }], outline: [{ page: { id: 'S2', name: 'Week' } }] })); assert.deepEqual(w.files, [note, shot]); assert.equal(w.outline[0].page.id, 'S2'); assert.match(texts('cccccccccccc', w.files)[0].text, /# Plan\nStart calm/); assert.equal(pictures('cccccccccccc', w).length, 1);
   // A zip written by hand: what a project is made of, and what must never be unpacked.
   const entries = [['app/index.html', '<h1>Hi</h1>', 8], ['app/.env', 'KEY=1', 0], ['../evil.txt', 'x', 0], ['app/node_modules/x/i.js', 'x', 0], ['app/src/a.js', 'export {}', 0]], locals = [], cds = []; let at = 0;

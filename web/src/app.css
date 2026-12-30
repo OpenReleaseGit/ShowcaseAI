@@ -439,3 +439,15 @@ fieldset:disabled .inp { opacity: 0.75; }
 .told { color: var(--text-2); white-space: pre-wrap; } ol.told { list-style: decimal; padding-left: 18px; }
 .sitemap { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; font-size: var(--t-sm); } .sitemap h4 { margin-top: var(--s-3); } .sitemap p { overflow-wrap: anywhere; } .sitemap .sub { color: var(--text-2); font-size: var(--t-xs); }
 .crew summary { cursor: pointer; font-weight: 560; } .crew ul { display: flex; flex-direction: column; gap: var(--s-4); margin-top: var(--s-3); } .crew li { display: flex; flex-direction: column; gap: 3px; } .crew small { color: var(--text-2); }
+
+/* The name of a video, the way back, music and what goes out with a film */
+.bar-t h1 button { display: block; overflow: hidden; max-width: 100%; padding: 2px 5px; border-radius: var(--r-sm); font: inherit; color: inherit; text-overflow: ellipsis; white-space: nowrap; } .bar-t h1 button:hover { background: var(--bg-2); }
+.bar-t .name { flex: 0 1 200px; min-width: 120px; } .bar-t .name .inp { min-height: 28px; padding: 2px 6px; font-weight: 620; }
+.time-b .hist { display: inline-flex; gap: 2px; margin-left: var(--s-2); padding-left: var(--s-2); border-left: 1px solid var(--line); }
+.song .time-h, .song .time-i { grid-template-rows: 22px 52px 24px 24px minmax(30px, 46px) 24px; } .tk-h:nth-child(6) svg { color: var(--ok); }
+.tk.m svg { inset: 0; fill: color-mix(in srgb, var(--ok) 45%, transparent); } .tk.m span { left: 6px; top: 4px; font-size: var(--t-xs); font-weight: 560; }
+.thumb { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r-md); } .thumb.tall { width: 56%; }
+.insp fieldset { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; margin: 0; padding: 0; border: 0; } .insp h4 svg { margin-right: 6px; vertical-align: -2px; }
+.with-b { display: flex; align-items: center; gap: 4px; } .with-b .inp { flex: 1; min-width: 0; }
+.about-t { min-height: 150px; line-height: 1.5; resize: vertical; }
+.or { display: flex; flex-direction: column; gap: 2px; margin-top: calc(-1 * var(--s-2)); } .or button { width: 100%; padding: 5px 9px; border-radius: var(--r-sm); color: var(--text-2); font-size: var(--t-sm); text-align: left; } .or button:hover { background: var(--bg-2); color: var(--text); }

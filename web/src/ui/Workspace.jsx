@@ -2,19 +2,20 @@
 // the same four parts: what there is to work with on the left, what it looks like in the middle, what is picked on the
 // right, and time along the bottom.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Circle, Clapperboard, Compass, Copy, Download, FolderOpen, Library, ListTree, Moon, PenLine, Play, Plus, ScrollText, Settings2, Square, Sun, Wand2 } from 'lucide-react';
+import { ChevronLeft, Circle, Clapperboard, Compass, Copy, FolderOpen, Library, ListTree, Moon, PenLine, Play, Plus, Settings2, Square, Sun, Wand2 } from 'lucide-react';
 import { PHASES, PRESETS, STAGES, frameSize, phaseOf, viewportOf } from '../../../shared/options.js';
-import { chapters, timeline } from '../../../shared/timeline.js';
+import { timeline } from '../../../shared/timeline.js';
 import { call, canThink, clock, go, home, openFilm, set, toast, useStore } from '../lib/api.js';
 import { FrontGate, Halt, RunGate, SetupGate, Watch, act, put as send } from './Gates.jsx';
 import { VmSwitch } from './Vm.jsx';
 import { BoardView, SceneForm } from './Board.jsx';
-import { Checks, ClipInfo, Lost, Monitor, Words, playback } from './Cut.jsx';
-import { BackdropPanel, CameraPanel, CaptionsPanel, FormatPanel, PointerPanel, TonePanel, WindowPanel } from './controls.jsx';
+import { Checks, ClipInfo, Line, Lost, Monitor, Words, playback } from './Cut.jsx';
+import { BackdropPanel, CameraPanel, CaptionsPanel, FormatPanel, MusicPanel, PointerPanel, TonePanel, WindowPanel } from './controls.jsx';
 import { Area, Btn, Chip, Field, Group, IconBtn, Mark, Spinner, Sure, Switch, TabPanel, Tabs } from './kit.jsx';
 import Instructions from './Instructions.jsx';
 import { MapView, ScreenInfo, ScreenList } from './Map.jsx';
 import Preview from './Preview.jsx';
+import { Export } from './Publish.jsx';
 import Timeline from './Timeline.jsx';
 import { UpdateButton } from './Update.jsx';
 
@@ -46,10 +47,12 @@ export default function Workspace({ p }) {
   const has = { source: true, explore: !!atlas || p.stage === 'explore', story: p.scenes.length > 0 || p.stage === 'plan', record: p.scenes.length > 0 && (at !== 'story' || film || gate === 'plan'), edit: film, deliver: film };
   const pick = (x) => { setSel(x); if (view === 'edit') setInsp('clip'); setStep(null); };
   const order = (ids) => send(p, 'scenes', { scenes: ids.map((id) => p.scenes.find((s) => s.id === id)) }), save = (s) => send(p, 'scenes', { scenes: p.scenes.map((x) => (x.id === s.id ? { ...s } : x)) });
+  // Back and forth through the changes to the cut.
+  const h = p.history || {}, rewind = (redo) => { if (!working && (redo ? h.redo : h.undo)) act(p, 'undo', { redo: !!redo }); };
   const add = async () => { const r = await send(p, 'scenes', { scenes: [...p.scenes, { title: 'New scene', goal: 'Say what this scene shows' }] }); if (r) { setSel({ kind: 'scene', id: r.scenes.at(-1).id }); setView('story'); } };
   const begin = (body = {}) => { if (!thinks || !voice?.ready) return set({ sheet: 'setup' }); return act(p, 'go', body); };
   useEffect(() => {
-    const key = (e) => { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.closest('[role=application],.sheet')) return; const n = PHASES[+e.key - 1]; if (n && !e.ctrlKey && !e.altKey && !e.metaKey) { if (has[n[0]]) setView(n[0]); return; } const pl = pb.player; if (!pl) return; if (e.key === ' ' && (e.target.tagName !== 'BUTTON' || e.target.closest('.tk'))) { e.preventDefault(); pl.toggle(); } else if (/^k$/i.test(e.key)) pl.pause(); else if (/^l$/i.test(e.key)) pl.play(); else if (/^j$/i.test(e.key)) pl.seek(pl.T - 5000); else if (e.key === ',') pl.seek(pl.T - 1000 / 30); else if (e.key === '.') pl.seek(pl.T + 1000 / 30); };
+    const key = (e) => { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.closest('[role=application],.sheet')) return; if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key)) { e.preventDefault(); rewind(e.shiftKey || /y/i.test(e.key)); return; } const n = PHASES[+e.key - 1]; if (n && !e.ctrlKey && !e.altKey && !e.metaKey) { if (has[n[0]]) setView(n[0]); return; } const pl = pb.player; if (!pl) return; if (e.key === ' ' && (e.target.tagName !== 'BUTTON' || e.target.closest('.tk'))) { e.preventDefault(); pl.toggle(); } else if (/^k$/i.test(e.key)) pl.pause(); else if (/^l$/i.test(e.key)) pl.play(); else if (/^j$/i.test(e.key)) pl.seek(pl.T - 5000); else if (e.key === ',') pl.seek(pl.T - 1000 / 30); else if (e.key === '.') pl.seek(pl.T + 1000 / 30); };
     addEventListener('keydown', key); return () => removeEventListener('keydown', key);
   });
   // The one thing to do next, always in the same corner.
@@ -69,22 +72,27 @@ export default function Workspace({ p }) {
     : live && view === at ? <Watch key={p.stage} label={VERB[p.stage]} text={note?.text} rec={p.stage === 'shoot'} /> : working && view === at && !(view === 'edit' && film) && !(view === 'deliver') ? <div className="note-c" role="status"><Spinner label={VERB[p.stage]} /><h2>{VERB[p.stage]}</h2><p>{note?.text || p.log.at(-1)?.text}</p></div>
     : view === 'source' ? <Instructions key={p.id} p={p} atlas={atlas} put={put} locked={working} late={!draft} /> : view === 'explore' ? (atlas ? <MapView p={p} atlas={atlas} sel={screen} pick={setScreen} /> : null) : view === 'story' ? <BoardView p={p} atlas={atlas} scene={scene} step={step} pickStep={setStep} /> : view === 'record' ? <Take p={p} scene={scene} /> : film ? <Monitor p={p} tl={tl} pb={pb} /> : null;
   const misfit = film && String(p.scenes.find((s) => s.take)?.take.size) !== String(viewportOf(b)) && b.viewport === 'auto' && p.source.kind !== 'program', [fw, fh] = frameSize(b.aspect, b.size);
-  const looks = <><TonePanel b={b} put={put} /><CameraPanel b={b} put={put} /><CaptionsPanel b={b} put={put} /><BackdropPanel b={b} put={put} id={p.id} /><PointerPanel b={b} put={put} /></>;
+  const looks = <><TonePanel b={b} put={put} /><MusicPanel b={b} put={put} id={p.id} /><CameraPanel b={b} put={put} /><CaptionsPanel b={b} put={put} /><BackdropPanel b={b} put={put} id={p.id} /><PointerPanel b={b} put={put} /></>;
   const rights = { source: [['app', 'App'], ['format', 'Format'], ['look', 'Look']], explore: [['screen', 'Screen']], story: [['scene', 'Scene'], ['brief', 'Brief']], record: [['scene', 'Scene']], edit: [['clip', 'Clip'], ['look', 'Look'], ['checks', 'Checks']], deliver: [['out', 'Export'], ['format', 'Format'], ['checks', 'Checks']] }[view], inspNow = rights.some(([k]) => k === insp) ? insp : rights[0][0];
   const right = inspNow === 'app' ? <Source p={p} put={put} locked={!draft} /> : inspNow === 'format' ? <><FormatPanel b={b} put={put} filmed={misfit} /><WindowPanel b={b} put={put} /></> : inspNow === 'look' ? (view === 'source' ? <><Preview brief={b} id={p.id} />{looks}</> : looks) : inspNow === 'brief' ? <Brief p={p} put={put} open={() => setView('source')} /> : inspNow === 'screen' ? (atlas ? <ScreenInfo p={p} atlas={atlas} id={screen} pick={setScreen} /> : <p className="dim">Screens appear here as they are found.</p>)
-    : inspNow === 'scene' ? (scene ? <SceneForm key={scene.id} p={p} atlas={atlas} scene={scene} step={step} pickStep={setStep} save={save} locked={working} remove={() => send(p, 'scenes', { scenes: p.scenes.filter((s) => s.id !== scene.id) })} /> : <p className="dim">The scenes appear here.</p>) : inspNow === 'clip' && film ? <ClipInfo p={p} sel={sel} /> : inspNow === 'checks' ? <Checks p={p} /> : film ? <Export p={p} tl={tl} size={[fw, fh]} /> : null;
+    : inspNow === 'scene' ? (scene ? <SceneForm key={scene.id} p={p} atlas={atlas} scene={scene} step={step} pickStep={setStep} save={save} locked={working} remove={() => send(p, 'scenes', { scenes: p.scenes.filter((s) => s.id !== scene.id) })} /> : <p className="dim">The scenes appear here.</p>) : inspNow === 'clip' && film ? <ClipInfo p={p} sel={sel} pick={pick} /> : inspNow === 'checks' ? <Checks p={p} /> : film ? <Export p={p} tl={tl} size={[fw, fh]} /> : null;
   const cut = film && (view === 'edit' || view === 'deliver'), bottom = cut || ((view === 'story' || view === 'record') && p.scenes.length > 0), side = view !== 'source' || p.log.length > 0;
   return <div className="work" style={{ '--L': side ? `${L}px` : '0px', '--R': `${R}px`, '--B': bottom ? `${cut ? B : Q}px` : '0px' }}>
-    <header className="bar-t"><IconBtn label="All projects" onClick={home}><ChevronLeft size={16} /></IconBtn><Mark size={18} /><h1 title={p.name}>{p.name}</h1>
+    <header className="bar-t"><IconBtn label="All projects" onClick={home}><ChevronLeft size={16} /></IconBtn><Mark size={18} /><Name p={p} />
       <nav aria-label="Workflow"><ol>{PHASES.map(([k, name], i) => { const cur = PHASES.findIndex((x) => x[0] === at), did = i < cur || (p.state === 'done' && (k !== 'deliver' || p.fresh)); return <li key={k}><button type="button" className={`${did ? 'did' : ''} ${k === at && working ? 'run' : ''} ${k === at && gate ? 'ask' : ''}`} aria-current={view === k ? 'page' : undefined} disabled={!has[k]} title={`${name} (${i + 1})`} onClick={() => setView(k)}><i aria-hidden="true">{k === at && working ? <Spinner label="Working" /> : i + 1}</i>{name}</button></li>; })}</ol></nav>
       <div className="acts">{view === 'explore' && idle && p.library && <Btn onClick={() => openFilm(p.library)}><Library size={13} />Open in the library</Btn>}{view === 'story' && idle && p.scenes.length > 0 && <><Btn onClick={add}><Plus size={13} />Scene</Btn><Sure ask="Replace the storyboard?" run={() => act(p, 'go', { from: 'plan' })}><Wand2 size={13} />Rewrite</Sure></>}{cut && <Lost n={mute} />}{next}<UpdateButton /><Theme /><IconBtn label="Settings" onClick={() => set({ sheet: 'setup' })}><Settings2 size={15} /></IconBtn></div></header>
     {side && <><aside className="pane l" aria-label="Library"><Tabs id="bin" label="Library" value={binNow} onChange={setBin} options={tabs} /><TabPanel id="bin" tab={binNow}>{left}</TabPanel></aside><Edge name="left" dir="left" value={L} onChange={setL} min={200} max={460} label="Width of the library" /></>}
     <main className="mid" id="main" tabIndex={-1}>{middle}</main>
     <Edge name="right" dir="right" value={R} onChange={setR} min={280} max={520} label="Width of the inspector" /><aside className="pane r" aria-label="Inspector"><Tabs id="in" label="Inspector" value={inspNow} onChange={setInsp} options={rights} /><TabPanel id="in" tab={inspNow}>{right}</TabPanel></aside>
-    {bottom && <><Edge key={cut} name={cut ? 'bottom' : 'plan'} dir="bottom" value={cut ? B : Q} onChange={cut ? setB : setQ} min={cut ? 200 : 120} max={420} label="Height of the timeline" /><Timeline key={cut ? 'cut' : 'plan'} p={p} tl={cut ? tl : null} pb={pb} sel={cut ? sel : { kind: 'scene', id: scene?.id }} pick={pick} onOrder={working ? null : order} atlas={atlas} /></>}
+    {bottom && <><Edge key={cut} name={cut ? 'bottom' : 'plan'} dir="bottom" value={cut ? B : Q} onChange={cut ? setB : setQ} min={cut ? 200 : 120} max={420} label="Height of the timeline" /><Timeline key={cut ? 'cut' : 'plan'} p={p} tl={cut ? tl : null} pb={pb} sel={cut ? sel : { kind: 'scene', id: scene?.id }} pick={pick} onOrder={working ? null : order} atlas={atlas} rewind={working ? null : rewind} /></>}
     <footer className="bar-b" role="status"><span className={`dot ${working ? 'run' : gate ? 'ask' : p.error ? 'bad' : p.state === 'done' && p.fresh ? 'ok' : ''}`} />{working ? <><b>{VERB[p.stage]}</b><span className="st">{note?.text || ''}</span><span className="bar"><i style={note?.part != null ? { width: `${note.part * 100}%` } : undefined} className={note?.part == null ? 'any' : ''} /></span></> : <b>{draft ? 'New video' : gate === 'plan' ? 'The storyboard is ready to look at' : gate === 'cut' ? 'The cut is ready to look at' : gate ? 'Waiting for you' : p.error ? 'Needs a look' : p.state === 'done' ? (p.fresh ? 'Rendered' : 'Not rendered yet') : other ? 'Waiting for another video' : STAGES.find(([k]) => k === p.stage)?.[1]}</b>}
-      <span className="sp" />{p.atlas && <span>{p.atlas.screens} screens mapped</span>}<span>{KIND[p.source.kind]}</span><span>{PRESETS[b.preset]?.name}, {fw}×{fh}, {b.fps} fps</span>{tl && <span>{clock(tl.dur)}</span>}</footer>
+      <span className="sp" />{p.atlas && <span>{p.atlas.screens} {p.atlas.screens === 1 ? 'screen' : 'screens'} mapped</span>}<span>{KIND[p.source.kind]}</span><span>{PRESETS[b.preset]?.name}, {fw}×{fh}, {b.fps} fps</span>{tl && <span>{clock(tl.dur)}</span>}</footer>
   </div>;
+}
+// The name of the video. A click makes it a field.
+function Name({ p }) {
+  const [on, setOn] = useState(false), box = useRef(null); useEffect(() => { if (on) box.current?.querySelector('input')?.select(); }, [on]);
+  return on ? <span className="name" ref={box} onBlur={() => setOn(false)}><Line as="input" aria-label="Name of the video" maxLength={60} value={p.name} save={(name) => send(p, 'name', { name })} /></span> : <h1><button type="button" title={`${p.name}. Click to rename.`} onClick={() => setOn(true)}>{p.name}</button></h1>;
 }
 export function Diary({ log }) {
   const box = useRef(null); useEffect(() => { const el = box.current?.closest('.tabpanel'); if (el) el.scrollTop = el.scrollHeight; }, [log.length]);
@@ -114,8 +122,3 @@ function Source({ p, put, locked }) {
 export function Saved({ value, save, ...p }) { const [v, setV] = useState(value); useEffect(() => setV(value), [value]); return <Area {...p} value={v} onChange={setV} onBlur={() => v !== value && save(v)} />; }
 const Brief = ({ p, put, open }) => <><Group title="Instructions" note="What the storyboard is written from"><p className="told">{p.brief.story || 'Nothing was written, so the AI decides what to show.'}</p>{p.brief.outline.length > 0 && <ol className="told">{p.brief.outline.map((s, i) => <li key={i}>{s.text || s.page?.name || 'A picture'}</li>)}</ol>}<Btn onClick={open}><PenLine size={13} />Open the instructions</Btn></Group><Group title="Aim"><FormatLength b={p.brief} put={put} /></Group></>;
 const FormatLength = ({ b, put }) => <Field label="Length in seconds" hint="Something to aim for. A little over or under is fine.">{(id, hint) => <input id={id} aria-describedby={hint} className="inp" type="number" min={10} max={600} step={5} defaultValue={b.length} onBlur={(e) => +e.target.value !== b.length && put({ length: +e.target.value })} />}</Field>;
-function Export({ p, tl, size }) {
-  const copy = () => navigator.clipboard.writeText(chapters(tl)).then(() => toast('Chapters copied'), () => toast('Copying is blocked here.', 'bad'));
-  return <div className="insp"><dl className="facts"><div><dt>File</dt><dd title={p.film?.file}>{p.film?.file?.split(/[\\/]/).pop() || 'Not rendered yet'}</dd></div><div><dt>Picture</dt><dd>{size[0]} × {size[1]}, {p.brief.fps} fps</dd></div><div><dt>Length</dt><dd>{clock(tl.dur)}, aimed for about {clock(p.brief.length * 1000)}</dd></div><div><dt>Captions</dt><dd>{p.brief.captions ? 'In the picture, and as an .srt file' : 'As an .srt file'}</dd></div></dl>
-    <div className="acts">{p.film && <a className="btn sm" href={`/film/${p.id}`} download={`${p.name}.mp4`}><Download size={13} />Download</a>}<Btn size="sm" onClick={copy}><Copy size={13} />Copy chapters</Btn></div>{p.film && !p.fresh && <p className="dim">The cut has changed since this file was made. Render it to bring the file up to date.</p>}<h4><ScrollText size={13} aria-hidden="true" />Chapters</h4><pre className="chap">{chapters(tl)}</pre></div>;
-}

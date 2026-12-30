@@ -7,10 +7,11 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lookKey } from '../shared/compose.js';
 import { STYLES, frameSize } from '../shared/options.js';
-import { srt, timeline } from '../shared/timeline.js';
+import { along, musicGain, srt, swell, timeline } from '../shared/timeline.js';
 import { readWav, resample, writeWav } from '../shared/wave.js';
 import { openBrowser } from './camera.mjs';
 import { ffmpeg, start } from './ffmpeg.mjs';
+import { bed } from './music.mjs';
 import { FILMS, dirOf } from './store.mjs';
 
 const VERSION = 3; // raise when compose.js draws something differently
@@ -25,6 +26,12 @@ export async function pageFor(base, token, project) {
   const close = async () => { await ctx.close().catch(() => {}); try { rmSync(profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 }); } catch {} };
   const open = async () => { const p = await ctx.newPage(); p.setDefaultTimeout(0); await p.goto(`${base}/render.html`); await p.waitForFunction(() => window.film); await p.evaluate((x) => window.film(x), project); return p; };
   try { await ctx.addCookies([{ name: 'sc', value: token, url: base }]); return { open, close }; } catch (e) { await close(); throw e; }
+}
+
+// The thumbnail: the app beside a few large words, in the shape of the film.
+export async function poster(project, words, { base, token }) {
+  const [W, H] = frameSize(project.brief.aspect, 1080), stage = await pageFor(base, token, project);
+  try { const page = await stage.open(), url = await page.evaluate((x) => window.poster(x), { W, H, ...words }); return Buffer.from(url.split(',')[1], 'base64'); } finally { await stage.close(); }
 }
 
 export async function render(project, { base, token, signal, note = () => {} }) {
@@ -53,8 +60,8 @@ export async function render(project, { base, token, signal, note = () => {} }) 
     } finally { signal?.removeEventListener('abort', stop); await stage.close(); }
   }
   signal?.throwIfAborted(); note('Mixing the sound', 0.95);
-  const list = join(dir, 'list.txt'), wav = join(dir, 'sound.wav'), out = join(dir, 'film.mp4'); writeFileSync(wav, mix(project, tl, total / fps)); writeFileSync(list, jobs.map((j) => `file '${j.file.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
-  note('Packing', 0.97); await ffmpeg(['-f', 'concat', '-safe', '0', '-i', list, '-i', wav, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-af', 'loudnorm=I=-15:TP=-1.5:LRA=11', '-ar', '48000', '-c:a', 'aac', '-b:a', '256k', '-metadata', `title=${project.script.open?.title || project.name}`, '-movflags', '+faststart', '-shortest', out], { signal });
+  const list = join(dir, 'list.txt'), wav = join(dir, 'sound.wav'), out = join(dir, 'film.mp4'); const music = await bed(project, total / fps); signal?.throwIfAborted(); writeFileSync(wav, mix(project, tl, total / fps, music)); writeFileSync(list, jobs.map((j) => `file '${j.file.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
+  note('Packing', 0.97); await ffmpeg(['-f', 'concat', '-safe', '0', '-i', list, '-i', wav, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-af', music ? 'volume=5.5dB,alimiter=limit=0.84:level=disabled' : 'loudnorm=I=-15:TP=-1.5:LRA=11', '-ar', '48000', '-c:a', 'aac', '-b:a', '256k', '-metadata', `title=${project.script.open?.title || project.name}`, '-movflags', '+faststart', '-shortest', out], { signal });
   const keep = new Set(jobs.map((j) => j.file)); for (const f of readdirSync(dir)) { const p = join(dir, f); if (!keep.has(p) && p !== out) rmSync(p, { force: true }); }
   // The finished film goes where the person looks for it, next to its subtitles.
   const name = (project.script.open?.title || project.name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim().slice(0, 60) || 'Showcase', same = project.film?.file && existsSync(project.film.file) ? project.film.file : null; let file = same; for (let i = 1; !file; i++) { const f = join(FILMS, `${name}${i > 1 ? ` ${i}` : ''}.mp4`); if (!existsSync(f)) file = f; }
@@ -62,13 +69,17 @@ export async function render(project, { base, token, signal, note = () => {} }) 
   return { file, dur: tl.dur, size, fps, aspect, frame: [W, H], at: Date.now() };
 }
 
-// The narrator, and a soft click where a click is seen.
-function mix(project, tl, seconds) {
+// The narrator, and a soft click where a click is seen. With music every line is as loud as it was recorded, because a
+// loudness that is evened out afterwards would pull the music up in every pause.
+function mix(project, tl, seconds, music) {
   const rate = 48000, n = Math.ceil(seconds * rate), out = new Float32Array(n), dir = join(dirOf(project.id), 'voice'), add = (data, ms, gain) => { const o = Math.round((ms / 1000) * rate); for (let i = 0; i < data.length && o + i < n; i++) if (o + i >= 0) out[o + i] += data[i] * gain; };
   for (const l of tl.lines) if (l.file) add(resample(readWav(readFileSync(join(dir, l.file))), rate), l.at, 1);
   if (project.brief.clicks) { const c = click(rate); for (const at of tl.clicks) add(c, at, 0.11); }
   if (project.brief.keySound) { const k = tap(rate); tl.keys.forEach((at, i) => add(k, at, 0.05 + 0.02 * ((i * 7) % 3))); }
-  return writeWav({ rate, channels: [out] });
+  if (!music) return writeWav({ rate, channels: [out] });
+  const [L, R] = music, a = new Float32Array(n), b = new Float32Array(n), pts = swell(tl), loud = musicGain(project.brief.musicVol), step = 480; let g = 0;
+  for (let i = 0; i < n; i++) { if (i % step === 0) g = along(pts, (i / rate) * 1000) * loud; const k = i % L.length; a[i] = (out[i] + L[k] * g) * 0.8; b[i] = (out[i] + R[k] * g) * 0.8; }
+  return writeWav({ rate, channels: [a, b] });
 }
 // Two short knocks, down and up, like a good mouse.
 function click(rate) { const out = new Float32Array(Math.round(rate * 0.09)); const knock = (at, hz, amp) => { const o = Math.round(at * rate); let seed = 9, low = 0; for (let i = 0; o + i < out.length; i++) { const t = i / rate, e = Math.exp(-t * 420); seed = (seed * 16807) % 2147483647; low += ((seed / 1073741823 - 1) - low) * 0.35; out[o + i] += amp * e * (Math.sin(2 * Math.PI * hz * t) * 0.6 + low * 0.7); } }; knock(0, 2100, 1); knock(0.062, 2900, 0.55); return out; }

@@ -1,6 +1,6 @@
 // The thinking behind a film: what the app is, what to show, how to operate it, and what to say. Every function takes
 // facts and returns checked data. Nothing here touches the disk or the browser.
-import { STYLES, scenesFor, wordsFor } from '../shared/options.js';
+import { PRESETS, STYLES, scenesFor, wordsFor } from '../shared/options.js';
 import { matching } from '../shared/timeline.js';
 import { think } from './ai/llm.mjs';
 import { linesOf } from './recorder.mjs';
@@ -218,6 +218,35 @@ export const proof = ({ app, scenes, script, signal }) => think({
   system: `You check narration against a recording before it is published. You only care whether it is true and whether it fits the picture. ${GUARD}`,
   messages: `${told(app)}\n\nTHE RECORDING\n${scenes.map(facts).join('\n\n')}\n\nTHE WORDS\n${script.scenes.map((s, i) => s.beats.map((b, k) => `${i + 1}.${k + 1} over steps ${b.steps.join(', ') || 'none'}: ${b.say}`).join('\n')).join('\n')}\n\nReply with {"fixes": [{"line": "1.2", "wrong": "what is untrue or not on screen, in a few words", "say": "the corrected line, same length or shorter, same voice"}]}. Leave the list empty when everything holds. Do not touch lines that are merely plain.`,
   check: (a) => ({ fixes: (Array.isArray(a.fixes) ? a.fixes : []).map((f) => ({ at: String(f.line).split('.').map((n) => n - 1), wrong: str(f.wrong, 160), say: str(f.say, 600) })).filter((f) => script.scenes[f.at[0]]?.beats[f.at[1]] && f.say && !FILLER.test(f.say)) }),
+});
+
+// Someone who looks at the footage before anything is written about it. pictures: how each scene ends, in order, for an AI
+// that can see. Without them it goes by what was done and what came up on screen.
+export const review = ({ app, scenes, pictures = [], signal }) => think({
+  job: 'direct', signal, room: 2000, images: pictures,
+  system: `You review the recorded scenes of a product film before the narration is written. You send a scene back only when a viewer would notice that something is wrong with it. ${GUARD}`,
+  messages: (sees) => `${told(app)}\n\n${scenes.map((s, i) => `${facts(s, i)}\n  It was meant to show: ${s.goal}${s.end ? `\n  It should end with this on screen: ${s.end}` : ''}${s.errors?.length ? `\n  The app reported: ${str(s.errors[0], 160)}` : ''}`).join('\n\n')}\n\n${sees ? 'The pictures show how each scene ends, in the same order.\n\n' : ''}Send a scene back when what it was meant to show is not there, when it ends on an error, an empty or loading screen, a sign-in page or a dialog that has nothing to do with it, when it wanders between unrelated places, or when it shows the same thing as another scene. Do not send one back for style, or because there are few steps. Reply with {"again": [{"scene": 1, "wrong": "what a viewer would notice, under 15 words", "do": "how to do it right this time, in one or two sentences, with the exact names on screen"}]}. Leave the list empty when the footage is good, which it mostly is.`,
+  check: (a) => ({ again: (Array.isArray(a.again) ? a.again : []).map((x) => ({ i: Math.round(+x?.scene) - 1, wrong: str(x?.wrong, 160), do: str(x?.do, 400) })).filter((x) => scenes[x.i] && x.do && x.wrong) }),
+});
+
+// One line, said another way.
+export const reword = ({ app, brief, scene, steps = [], line, near = [], part, wish, signal }) => think({
+  job: 'write', signal, room: 1200,
+  system: `You edit one line of the narration of an app video. Voice: ${STYLES[brief.style].voice} Say only what the recording shows or the facts state. No filler, no slogans, no greeting, no talk about the recording itself. Written to be spoken. ${GUARD}`,
+  messages: `${told(app)}\n${scene ? `\nTHE RECORDING\n${facts(scene, 0)}\nThe line is spoken over ${steps.length ? `step ${steps.join(', ')}` : 'the picture the step before it ends on'}.\n` : `\nThe line is ${part === 'open' ? 'the first of the video, over its title' : 'the last of the video, over its end card'}.\n`}${near[0] ? `\nThe line before: ${near[0]}` : ''}${near[1] ? `\nThe line after: ${near[1]}` : ''}\nThe line now: ${line || '(empty, write a new one)'}\n${wish ? `The maker wants: ${wish}` : 'The maker wants it said another way, clearer and more concrete.'}\n\nReply with {"say": "the new line, one or two sentences"}.`,
+  check: (a, tries = 0) => { const say = str(need(a.say, 'say'), 600), bad = say.match(FILLER)?.[0] || say.match(SORRY)?.[0]; if (bad && tries < 2) throw new Error(`"${bad}" must go. Say the concrete thing instead`); return say; },
+});
+
+// The text around a finished video.
+export const publish = ({ app, brief, source, script, signal }) => think({
+  job: 'write', signal, room: 2500,
+  system: `You prepare a finished video of an app for publishing. You write like the people who make the app: concrete, calm, true. No clickbait, no emoji, no filler, no capital letters for effect. ${GUARD}`,
+  messages: `${told(app)}\nWhere the video goes: ${PRESETS[brief.preset]?.name || 'the web'}.${brief.audience ? `\nWho watches: ${brief.audience}` : ''}${/^(repo|url)$/.test(source.kind) && !/localhost|127\.0\.0\.1/.test(source.value) ? `\nWhere the app is: ${source.value}` : ''}\n\nWHAT IS SAID IN IT\n${script.open?.say || ''}\n${script.scenes.map((s, i) => `${i + 1}. ${s.title}: ${s.beats.map((b) => b.say).join(' ')}`).join('\n')}\n${script.close?.say || ''}\n\nReply with {"titles": [3 different titles under 70 characters, each saying what the viewer gets], "about": "the description: a first sentence that stands on its own, then two or three short paragraphs about what is shown. No list of chapters, no hashtags, no made-up links", "tags": [8 to 12 search words, most specific first], "thumb": "2 to 5 words for the thumbnail, big and plain, not the name of the app", "scene": number of the scene with the picture that says most}.`,
+  check: (a, tries = 0) => {
+    const titles = list(a.titles, 'titles').map((t) => str(t, 100)).filter(Boolean).slice(0, 3), about = String(need(a.about, 'about')).replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 3000), bad = [...titles, about, String(a.thumb)].map((t) => t.match(FILLER)?.[0]).filter(Boolean);
+    if (bad.length && tries < 1) throw new Error(`these are filler and must go: ${bad.map((x) => `"${x}"`).join(', ')}`);
+    return { titles: titles.length ? titles : [app.name], about, tags: (Array.isArray(a.tags) ? a.tags : []).map((t) => str(t, 40).replace(/^#/, '')).filter(Boolean).slice(0, 12), thumb: str(a.thumb || script.open?.line || app.name, 60), scene: Math.max(1, Math.round(+a.scene) || script.scenes.length) };
+  },
 });
 
 // An app without its code, an address or a program: its own screens say what it is.
