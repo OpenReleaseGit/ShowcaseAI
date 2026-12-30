@@ -221,6 +221,7 @@ export async function explore(cam, { atlas = blank(), live = false, check = fals
       log.gone = atlas.screens.filter((s) => !kept.has(s.id)).map((s) => ({ id: s.id, name: s.name })); atlas.screens = atlas.screens.filter((s) => kept.has(s.id)); atlas.edges = atlas.edges.filter((e) => kept.has(e.from) && kept.has(e.to)); atlas.dead = atlas.dead.filter((d) => kept.has(d.at));
       if (!kept.has(atlas.home)) atlas.home = first.id;
     }
-    await home(); atlas.full = done || lost >= 12 || quick; atlas.left = atlas.screens.reduce((k, s) => k + left(s).length, 0); return Object.assign(log, { tried: n, asked });
+    // A program can't be opened at an address, so it is put back on the screen it started with.
+    await home(); if (cam.native && at.id !== first.id) await travel(first.id); atlas.full = done || lost >= 12 || quick; atlas.left = atlas.screens.reduce((k, s) => k + left(s).length, 0); return Object.assign(log, { tried: n, asked });
   } finally { atlas.tried += n; atlas.at = Date.now(); cam.quick = was; cam.deep = false; onSave(atlas); }
 }

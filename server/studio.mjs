@@ -319,8 +319,8 @@ async function reach(p, cam, scene) {
     let l = await cam.look(); const goal = atlas?.screens.find((s) => s.id === scene.at), there = () => goal && sameScreen(l, goal); if (!goal && scene.path && !cam.native) { await cam.go(scene.path); return; } if (!goal || there()) return;
     if (l.popup && goal.kind === 'page') { await cam.step({ do: 'press', key: 'Escape' }); l = await cam.look(); if (there()) return; }
     for (let i = 0; i < 6 && !there(); i++) {
-      const here = maps.locate(atlas, l), way = here && maps.route(atlas, here.id, goal.id), e = way?.[0], x = e && e.how !== 'escape' && find(l.items, e.on); if (!e || (!x && e.how !== 'escape')) break;
-      const r = await cam.step(e.how === 'escape' ? { do: 'press', key: 'Escape' } : { do: 'click', ref: x.ref, name: x.name, role: x.role }); l = await cam.look(); if (r.error) break;
+      const here = maps.locate(atlas, l), way = here && maps.route(atlas, here.id, goal.id), e = way?.[0], key = e && (e.how === 'escape' ? 'Escape' : /^key "(.+)"$/.exec(e.on)?.[1]), x = e && !key && find(l.items, e.on); if (!e || (!x && !key)) break;
+      const r = await cam.step(key ? { do: 'press', key } : { do: 'click', ref: x.ref, name: x.name, role: x.role }); l = await cam.look(); if (r.error) break;
     }
     if (!there() && goal.kind === 'page') { if (cam.native) await cam.go(); else if (goal.url) await cam.go(goal.url); }
   } finally { cam.quick = false; }
