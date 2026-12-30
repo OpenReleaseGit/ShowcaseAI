@@ -28,6 +28,9 @@ export async function brain(script, { voice = tone, port = 0 } = {}) {
     if (/^You write the narration/.test(system)) { const w = structuredClone(script.write), n = [...last.matchAll(/^SCENE \d+ "(.+?)"\n([\s\S]*?)(?=\n\nSCENE|\n\nAim for about)/gm)]; w.scenes = n.map((m) => { const steps = [...m[2].matchAll(/^ {2}step (\d+):/gm)].map((x) => +x[1]), lines = script.write.scenes[m[1]]; return { title: lines.title || m[1], beats: lines.beats.map(([from, say, look]) => ({ steps: steps.slice(from, from + 1), say, ...(look ? { look } : {}) })) }; }); return w; }
     if (/^You edit narration for length/.test(system)) return { lines: script.refit || [] };
     if (/^You prepare product demo films. From an app/.test(system)) return script.pages || script.read;
+    if (/^You review the recorded/.test(system)) return script.review ? script.review(last) : { again: [] };
+    if (/^You edit one line/.test(system)) return { say: script.reword || 'Said another way.' };
+    if (/^You prepare a finished video/.test(system)) return script.publish || { titles: ['A short list, start to finish', 'Two', 'Three'], about: 'What it does.\n\nHow it does it.', tags: ['to-do', 'list'], thumb: 'Shorter lists', scene: 1 };
     if (/^You check narration/.test(system)) return { fixes: [] };
     if (/^You get apps running/.test(system)) return typeof script.fix === 'function' ? script.fix(last) : script.fix;
     throw new Error(`nothing to say to: ${system.slice(0, 80)}`);

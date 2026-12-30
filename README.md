@@ -52,7 +52,7 @@ Give it a GitHub repo, a project folder, a .zip, a web address or an **.exe**. Y
 
 **Every video makes the next one easier.** What it comes across and finds out goes into a written site map of the app. When the app has changed, "Check for changes" visits the known screens and explores only what is new or different.
 
-**Say what you want in as much detail as you like.** Write the story, line up steps, pick pages from the index, and add your own pictures and text files.
+**Say what you want in as much detail as you like.** Write the story, line up steps, pick pages from the index, and add your own pictures and notes, also as PDF, Word or PowerPoint.
 
 <br>
 
@@ -68,12 +68,16 @@ Give it a GitHub repo, a project folder, a .zip, a web address or an **.exe**. Y
 
 <img src="docs/promo/edit.webp" alt="The editor: script on the left, monitor in the middle, clip settings on the right, and tracks for scenes, camera, actions and narration." width="100%">
 
-- **Rewrite any line.** Only that line is spoken again, and the film retimes itself.
+- **Rewrite any line,** yourself or with the AI. Add lines, take them out, leave a pause. Only what changed is spoken again, and the film retimes itself.
+- **Undo and redo** every change to the cut.
+- **Put music under it.** Four built-in pieces that are free to use, or a file of your own. It gets quieter by itself while the narrator speaks.
 - **Point the camera.** Pick what is shown up close during a line, or leave it to the automatic camera.
 - **Take an action out,** move a scene, or record one scene again with a note.
+- **It checks its own footage.** A scene that ends on an error or misses its point is recorded once more before the script is written.
 - **No filler.** The script is written after recording, from what was really on screen, and every line is checked against it.
 - **Length is an aim.** Ask for 60 seconds and you get about 60, not a story cut off mid-sentence.
-- **Ready to upload:** an MP4 in up to 4K, a subtitle file and YouTube chapters.
+- **Ready to upload:** an MP4 in up to 4K, subtitles, a thumbnail, and a title, description, tags and chapters to paste.
+- **One video, every shape.** Turn a finished video into a vertical, square or shorter one without starting over.
 
 <br>
 

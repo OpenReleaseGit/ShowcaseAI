@@ -1,8 +1,9 @@
 // The timeline under everything. Before there is a cut it holds the storyboard, each scene as long as it is hoped to be.
 // Afterwards it is the film itself: picture, camera, actions and narration, each on a track of its own.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Focus, MousePointerClick, Maximize2, Mic, Minus, Pause, Play, Plus, SkipBack, Video } from 'lucide-react';
-import { frameAt, sourceAt } from '../../../shared/timeline.js';
+import { Focus, MousePointerClick, Maximize2, Mic, Minus, Music, Pause, Play, Plus, Redo2, SkipBack, Undo2, Video } from 'lucide-react';
+import { MUSIC } from '../../../shared/options.js';
+import { frameAt, sourceAt, swell } from '../../../shared/timeline.js';
 import { clock } from '../lib/api.js';
 import { IconBtn } from './kit.jsx';
 
@@ -20,7 +21,8 @@ function useOrder(ids, onOrder) {
 }
 const Head = ({ icon, children }) => <div className="tk-h">{icon}<span>{children}</span></div>;
 
-export default function Timeline({ p, tl, pb, sel, pick, onOrder, atlas }) {
+export default function Timeline({ p, tl, pb, sel, pick, onOrder, atlas, rewind }) {
+  const h = p.history || {}, song = tl?.dur > 0 && p.brief.music !== 'none' && p.brief.musicVol > 0 && (p.brief.music === 'own' ? p.brief.musicName || 'Your music' : MUSIC[p.brief.music]), wave = useMemo(() => (song ? swell(tl) : []), [song, tl]);
   const film = tl?.dur > 0, scenes = p.scenes, each = (p.brief.length * 1000) / Math.max(1, scenes.length), dur = film ? tl.dur : each * scenes.length, wrap = useRef(null), [px, setPx] = useState(0.05), [fit, setFit] = useState(true), head = useRef(null), time = useRef(null), track = useRef(null), [playing, setPlaying] = useState(false);
   useEffect(() => { if (!fit || !dur) return; const el = wrap.current, see = () => setPx(Math.max(0.006, (el.clientWidth - 24) / dur)); see(); const o = new ResizeObserver(see); o.observe(el); return () => o.disconnect(); }, [fit, dur]);
   const zoom = (k) => { setFit(false); setPx((x) => Math.min(0.4, Math.max(0.006, x * k))); };
@@ -38,10 +40,11 @@ export default function Timeline({ p, tl, pb, sel, pick, onOrder, atlas }) {
   return <section className="time" aria-label="Timeline">
     <div className="time-b" role="toolbar" aria-label="Playback">
       {film ? <><IconBtn label="Back to the start" onClick={() => pl()?.seek(0)}><SkipBack size={14} /></IconBtn><IconBtn label={playing ? 'Pause' : 'Play'} className="go" onClick={() => pl()?.toggle()}>{playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}</IconBtn><span className="tc"><b ref={time}>0:00.0</b><i>/</i>{stamp(dur)}</span></> : <span className="tc dim">{scenes.length} {scenes.length === 1 ? 'scene' : 'scenes'}, aiming for about {clock(p.brief.length * 1000)}</span>}
+      {(film || h.undo > 0 || h.redo > 0) && <span className="hist"><IconBtn label="Undo (Ctrl+Z)" disabled={!rewind || !h.undo} onClick={() => rewind()}><Undo2 size={14} /></IconBtn><IconBtn label="Redo (Ctrl+Y)" disabled={!rewind || !h.redo} onClick={() => rewind(true)}><Redo2 size={14} /></IconBtn></span>}
       <span className="sp" /><IconBtn label="Zoom out" onClick={() => zoom(0.7)}><Minus size={14} /></IconBtn><IconBtn label="Zoom in" onClick={() => zoom(1.4)}><Plus size={14} /></IconBtn><IconBtn label="Fit the timeline" aria-pressed={fit} onClick={() => setFit(true)}><Maximize2 size={13} /></IconBtn>
     </div>
-    <div className={`time-g ${film ? '' : 'plan'}`}>
-      <div className="time-h"><div className="tk-h r" /><Head icon={<Video size={13} />}>Scenes</Head>{film && <><Head icon={<Focus size={13} />}>Camera</Head><Head icon={<MousePointerClick size={13} />}>Actions</Head><Head icon={<Mic size={13} />}>Narration</Head></>}</div>
+    <div className={`time-g ${film ? '' : 'plan'} ${song ? 'song' : ''}`}>
+      <div className="time-h"><div className="tk-h r" /><Head icon={<Video size={13} />}>Scenes</Head>{film && <><Head icon={<Focus size={13} />}>Camera</Head><Head icon={<MousePointerClick size={13} />}>Actions</Head><Head icon={<Mic size={13} />}>Narration</Head>{song && <Head icon={<Music size={13} />}>Music</Head>}</>}</div>
       <div className="time-s" ref={wrap}><div className="time-i" style={{ width: Math.max(dur * px, 40) }} ref={box}>
         <div className="ruler" ref={track} {...(film ? { role: 'slider', tabIndex: 0, 'aria-label': 'Position in the video', 'aria-valuemin': 0, 'aria-valuemax': Math.round(dur / 1000), 'aria-valuenow': 0, onKeyDown: keys, onPointerDown: sd, onPointerMove: sm, onPointerUp: su, onPointerCancel: su } : {})}>{Array.from({ length: Math.floor(dur / step) + 1 }, (_, i) => <span key={i} style={{ left: i * step * px }}>{(dur - i * step) * px > 30 && clock(i * step)}</span>)}</div>
         <div className="tk v">{film ? segs.map((g) => { const s = scenes.find((x) => x.id === g.id), w = g.dur * px, th = s && Math.round((44 * s.take.size[0]) / s.take.size[1]), on = sel?.id === g.id;
@@ -52,7 +55,8 @@ export default function Timeline({ p, tl, pb, sel, pick, onOrder, atlas }) {
         {film && <>
           <div className="tk c" aria-label="Camera">{segs.flatMap((g) => (g.cam || []).map((c, i) => { const next = g.cam[i + 1], end = next ? next.from : g.dur, z = c.z; return z > 1.06 && !c.slow ? <i key={`${g.id}${i}`} className="cam" style={{ left: (g.at + c.from) * px, width: Math.max(3, (end - c.from) * px) }} title={`Close-up, ${z.toFixed(1)}×`}>{(end - c.from) * px > 34 && `${z.toFixed(1)}×`}</i> : null; }))}</div>
           <div className="tk a">{segs.flatMap((g) => { const s = scenes.find((x) => x.id === g.id); return (g.acts || []).map((a) => { const k = s?.take.steps.find((x) => x.n === a.n); return <button type="button" key={`${g.id}${a.n}`} className={`act ${k?.do} ${sel?.step === a.n && sel.id === g.id ? 'on' : ''}`} style={{ left: (g.at + a.hit) * px }} title={k?.label || k?.do} aria-label={k?.label || k?.do} onClick={() => { pick({ kind: 'step', id: g.id, step: a.n }); pl()?.seek(g.at + a.at); }} />; }); })}</div>
-          <div className="tk n">{segs.flatMap((g) => { const i = scenes.findIndex((x) => x.id === g.id); return g.voice.map((l, j) => { const on = sel?.id === g.id && (g.kind !== 'scene' || sel.beat === j); return <button type="button" key={`${g.id}${j}`} className={`say ${l.file ? '' : 'new'} ${on ? 'on' : ''}`} style={{ left: (g.at + l.at) * px, width: Math.max(4, l.dur * px) }} title={l.text} onClick={() => { pick(g.kind === 'scene' ? { kind: 'beat', id: g.id, i, beat: j } : { kind: g.kind, id: g.id }); pl()?.seek(g.at + l.at + 40); }}>{l.text}</button>; }); })}</div>
+          <div className="tk n">{segs.flatMap((g) => { const i = scenes.findIndex((x) => x.id === g.id); return g.voice.map((l, j) => { if (!l.text) return null; const on = sel?.id === g.id && (g.kind !== 'scene' || sel.beat === j); return <button type="button" key={`${g.id}${j}`} className={`say ${l.file ? '' : 'new'} ${on ? 'on' : ''}`} style={{ left: (g.at + l.at) * px, width: Math.max(4, l.dur * px) }} title={l.text} onClick={() => { pick(g.kind === 'scene' ? { kind: 'beat', id: g.id, i, beat: j } : { kind: g.kind, id: g.id }); pl()?.seek(g.at + l.at + 40); }}>{l.text}</button>; }); })}</div>
+          {song && <div className="tk m" title={`${song}. The line shows how loud it is.`}><svg width={dur * px} height="24" viewBox={`0 0 ${dur} 1`} preserveAspectRatio="none" aria-hidden="true"><polygon points={`0,1 ${wave.map(([t, k]) => `${t},${1 - k * 0.85}`).join(' ')} ${dur},1`} /></svg><span>{song}</span></div>}
           <i className="play-h" ref={head} aria-hidden="true" />
         </>}
       </div></div>

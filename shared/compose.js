@@ -228,6 +228,21 @@ export function draw(c, W, H, film, T, picture) {
   if (seg.kind === 'scene' && fx.keys !== false) keycast(c, W, H, U, seg, t, { captions: film.captions, pos: cap.pos || 'bottom', scale: cap.scale, color: fx.color });
   if (film.captions) caption(c, W, H, U, film.tl.cues, T, { ...cap, color: fx.color }); c.restore();
 }
+// One still that says what the film is about: a few large words, and the app beside or under them, close enough to read.
+export function poster(c, W, H, film, { text, shot, size }) {
+  const look = (film.look ||= lookOf(film)), U = unit(W, H), side = wide(W, H), big = tall(W, H); c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.textBaseline = 'alphabetic'; c.textAlign = 'left'; backdrop(c, W, H, look, undefined, film.art);
+  const L = W * (side ? 0.055 : 0.07), max = W * (side ? 0.43 : 0.86), words = String(text || film.name || '').trim();
+  if (shot && size) {
+    const [a, b] = size, h = side ? H * 0.98 : Math.max(H * 0.5, (W * 0.95 * b) / a), w = (h * a) / b, X = side ? W * 0.53 : W * 0.09, Y = side ? H * 0.12 : H * (big ? 0.42 : 0.44);
+    c.save(); c.translate(X, Y); c.rotate(-0.035); shadow(c, 0, 0, w, h, U * 0.02, U); rr(c, 0, 0, w, h, U * 0.02); c.clip(); c.drawImage(shot, 0, 0, w, h); c.restore();
+  }
+  let px = U * (side ? 0.15 : 0.145), rows = []; const room = side ? H * 0.72 : H * (big ? 0.28 : 0.32);
+  for (; px > U * 0.05; px *= 0.94) { font(c, 800, px); rows = wrap(c, words, max); if (rows.length * px * 1.04 <= room && rows.every((r) => c.measureText(r).width <= max)) break; }
+  const small = U * 0.04, high = rows.length * px * 1.04; let y = (side ? H * 0.5 - high / 2 + small * 0.9 : H * (big ? 0.24 : 0.23) - high / 2 + small * 0.9) + px * 0.8;
+  font(c, 640, small); c.fillStyle = look.soft; if (film.name && film.name.toLowerCase() !== words.toLowerCase()) c.fillText(film.name, L, y - px * 0.8 - small * 0.75);
+  font(c, 800, px); c.fillStyle = look.ink; for (const r of rows) { c.fillText(r, L, y); y += px * 1.04; }
+  c.restore();
+}
 // The frames a moment needs, so a renderer can have them ready.
 export function needs(film, T) {
   const seg = film.tl.segs.findLast((g) => g.at <= T); if (!seg) return []; if (seg.kind !== 'scene') { const s = film.shots[seg.shot]; return s ? [[s.id, s.frames.length - 1]] : []; }

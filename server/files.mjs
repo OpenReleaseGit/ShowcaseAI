@@ -6,6 +6,7 @@ import { closeSync, copyFileSync, createWriteStream, existsSync, mkdirSync, open
 import { basename, dirname, join, normalize, sep } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { read } from './docs.mjs';
+import { ffmpeg } from './ffmpeg.mjs';
 import { secretFile } from './source.mjs';
 import { STATE, dirOf } from './store.mjs';
 
@@ -17,24 +18,54 @@ for (const d of [INBOX, UPLOADS]) mkdirSync(d, { recursive: true });
 for (const d of [INBOX, UPLOADS]) for (const f of readdirSync(d)) { try { if (Date.now() - statSync(join(d, f)).mtimeMs > 7 * 864e5) rmSync(join(d, f), { recursive: true, force: true }); } catch { /* in use */ } }
 
 // ---------- Pictures ----------
-export const IMAGE_MOST = 8e6, ASSET = /^[0-9a-f]{12}\.(jpg|png|webp)$/, GIVEN = /^[0-9a-f]{12}\.(jpg|png|webp|txt)$/;
+export const IMAGE_MOST = 8e6, ASSET = /^[0-9a-f]{12}\.(jpg|png|webp)$/, GIVEN = /^[0-9a-f]{12}\.(jpg|png|webp|txt)$/, SONG = /^[0-9a-f]{12}\.mp3$/;
 // A picture is what its first bytes say it is, whatever it is called.
 const kindOf = (b) => (b.length > 12 && b[0] === 0xff && b[1] === 0xd8 ? 'jpg' : b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'png' : b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'webp' : '');
 export function keepImage(buf, dir = INBOX) {
   const kind = kindOf(buf); if (!kind) throw oops('That is not a picture this can use. Use a JPEG, PNG or WebP.');
   mkdirSync(dir, { recursive: true }); const file = `${id()}.${kind}`; writeFileSync(join(dir, file), buf, { mode: 0o600 }); return file;
 }
-// Something that goes with the instructions: a picture, or notes of any kind that are plain text inside.
-export function keepFile(buf, name = '', dir = INBOX) {
+// Something that goes with the instructions: a picture, or notes of any kind. Of a PDF, a Word file or a slide deck the words are kept.
+export async function keepFile(buf, name = '', dir = INBOX) {
   const label = basename(String(name)).slice(0, 80) || 'File'; if (kindOf(buf)) return { file: keepImage(buf, dir), name: label };
-  let text = ''; try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { /* not text */ } if (!text.trim() || text.includes('\0') || text.startsWith('%PDF')) throw oops('This can use pictures (JPEG, PNG, WebP) and text files, such as .txt, .md, .csv or .html. Copy the text out of other files, such as a PDF or a Word file, into the instructions.');
+  let text = ''; const start = buf.subarray(0, 4).toString('latin1');
+  if (start === '%PDF') text = await pdfText(buf); else if (start === 'PK\x03\x04') text = officeText(buf); else try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { /* not text */ }
+  if (!text.trim() || text.includes('\0')) throw oops(start === '%PDF' ? 'There are no words in this PDF that can be read. It may be a scan. Upload its pages as pictures instead.' : 'This can use pictures (JPEG, PNG, WebP), PDF, Word and PowerPoint files, and text files such as .txt, .md, .csv or .html.');
   if (/\.html?$/i.test(label)) text = read(text, 'http://localhost/').text; mkdirSync(dir, { recursive: true }); const file = `${id()}.txt`; writeFileSync(join(dir, file), text.slice(0, 200e3), { mode: 0o600 }); return { file, name: label };
+}
+// The words of a PDF. Only the first pages: nobody writes a video brief longer than that.
+async function pdfText(buf) {
+  const { extractText, getDocumentProxy } = await import('unpdf');
+  try { const pdf = await getDocumentProxy(new Uint8Array(buf), { maxImageSize: 4e6, verbosity: 0 }), { text } = await extractText(pdf, { pages: Array.from({ length: Math.min(80, pdf.numPages) }, (_, i) => i + 1) }); return [text].flat().join('\n\n').trim(); }
+  catch (e) { throw oops(e.name === 'PasswordException' ? 'This PDF is locked with a password.' : 'This PDF could not be read.'); }
+}
+// The words of a Word file or a slide deck, which are zips of XML.
+const plainXml = (xml) => xml.replace(/<w:tab\/>|<w:tab [^>]*\/>/g, '\t').replace(/<(w|a):br[^>]*\/>/g, '\n').replace(/<\/(w|a):p>/g, '\n').replace(/<\/w:tc>/g, '\t').replace(/<w:(instrText|delText)[^>]*>[\s\S]*?<\/w:\1>/g, '').replace(/<[^>]+>/g, '').replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+export function officeText(buf) {
+  const files = new Map(), e = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])); if (e < 0) return '';
+  try {
+    for (let o = buf.readUInt32LE(e + 16), i = 0, n = buf.readUInt16LE(e + 10); i < n && buf.readUInt32LE(o) === 0x02014b50; i++) {
+      const method = buf.readUInt16LE(o + 10), packed = buf.readUInt32LE(o + 20), len = buf.readUInt16LE(o + 28), local = buf.readUInt32LE(o + 42), name = buf.subarray(o + 46, o + 46 + len).toString('utf8'); o += 46 + len + buf.readUInt16LE(o + 30) + buf.readUInt16LE(o + 32);
+      if (!/^(word\/document|ppt\/slides\/slide\d+)\.xml$/.test(name)) continue; const from = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28), data = buf.subarray(from, from + packed);
+      files.set(name, (method === 8 ? inflateRawSync(data, { maxOutputLength: 40e6 }) : data).toString('utf8'));
+    }
+  } catch { throw oops('This file could not be read. It may be damaged.'); }
+  return [...files].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })).map(([, xml]) => plainXml(xml)).filter(Boolean).join('\n\n');
+}
+// Music of the person's own, whatever kind of sound file it came as. It is kept at the loudness of the built-in pieces.
+export const SONG_MOST = 60e6;
+export async function keepSong(buf, name = '', dir = INBOX) {
+  mkdirSync(dir, { recursive: true }); const key = id(), from = join(dir, `${key}.part`), file = `${key}.mp3`; writeFileSync(from, buf, { mode: 0o600 });
+  try { await ffmpeg(['-i', from, '-vn', '-map', '0:a:0', '-t', '900', '-af', 'loudnorm=I=-20:TP=-2:LRA=9', '-ar', '48000', '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '192k', '-f', 'mp3', join(dir, file)]); }
+  catch (e) { rmSync(join(dir, file), { force: true }); if (/missing/.test(e.message)) throw e; throw oops('That is not a sound file this can use. Use an MP3, WAV, M4A, OGG or FLAC.'); } finally { rmSync(from, { force: true }); }
+  return { file, name: basename(String(name)).replace(/\.\w{2,5}$/, '').slice(0, 60) || 'Your music' };
 }
 export const assetsOf = (project) => join(dirOf(project), 'asset');
 // Pictures a new project names come out of the inbox into the project's own folder. Names that lead nowhere are dropped.
 export function adopt(project, brief) {
   const dir = assetsOf(project), take = (f) => { if (!GIVEN.test(f || '')) return ''; const to = join(dir, f); if (existsSync(to)) return f; const from = join(INBOX, f); if (!existsSync(from)) return ''; mkdirSync(dir, { recursive: true }); copyFileSync(from, to); rmSync(from, { force: true }); return f; };
   brief.bgImage = take(brief.bgImage); if (brief.bg === 'image' && !brief.bgImage) brief.bg = 'auto';
+  if (!SONG.test(brief.musicFile || '') || !existsSync(join(dir, brief.musicFile))) brief.musicFile = ''; if (brief.music === 'own' && !brief.musicFile) brief.music = 'none';
   brief.outline = (brief.outline || []).map((s) => { const image = take(s.image); return { text: s.text, ...(s.page ? { page: s.page } : {}), ...(image ? { image } : {}) }; }).filter((s) => s.text || s.image || s.page);
   brief.files = (brief.files || []).filter((f) => take(f.file));
   return brief;

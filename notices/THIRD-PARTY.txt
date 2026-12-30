@@ -13,4 +13,6 @@ PaddleOCR       Apache License 2.0. The models that read text in pictures: https
 ONNX Runtime    MIT: https://github.com/microsoft/onnxruntime
 phonemizer      Apache License 2.0: https://github.com/xenova/phonemizer.js. It contains eSpeak NG, GNU General Public
                 License 3: https://github.com/espeak-ng/espeak-ng
+unpdf           MIT: https://github.com/unjs/unpdf. It contains PDF.js, Apache License 2.0:
+                https://github.com/mozilla/pdf.js
 Voicebox        Not included. The app can use it when it is installed: https://github.com/jamiepine/voicebox. MIT.

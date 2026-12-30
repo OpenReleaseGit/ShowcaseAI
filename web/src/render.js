@@ -2,7 +2,7 @@
 import '@fontsource-variable/archivo/wdth.css';
 import { STYLES } from '../../shared/options.js';
 import { timeline } from '../../shared/timeline.js';
-import { draw, filmOf, mark, needs } from '../../shared/compose.js';
+import { draw, filmOf, mark, needs, poster } from '../../shared/compose.js';
 import { frames } from './lib/frames.js';
 
 window.film = async (project) => { await Promise.all([480, 560, 600, 680, 740, 780].map((w) => document.fonts.load(`${w} 40px "Archivo Variable"`))); const pic = frames(project.id, 10), film = filmOf(project, timeline(project), STYLES); if (film.bg.kind === 'image' && film.bg.image) film.art = await fetch(`/media/${project.id}/asset/${film.bg.image}`).then((r) => (r.ok ? r.blob() : null)).then((b) => b && createImageBitmap(b)).catch(() => null); window.F = { film, pic, id: project.id }; return true; };
@@ -18,4 +18,5 @@ window.make = async ({ W, H, fps, first, last, to }) => {
   }
   await flush(); await sent; return drawn;
 };
+window.poster = async ({ W, H, text, scene }) => { const { film, pic } = window.F, cv = document.getElementById('c'), take = film.shots[scene] || Object.values(film.shots).at(-1); cv.width = W; cv.height = H; const shot = take && (await pic.wait(take.id, take.frames.length - 1)); poster(cv.getContext('2d', { alpha: false }), W, H, film, { text, shot, size: take?.size }); return cv.toDataURL('image/jpeg', 0.9); };
 window.still = async ({ W, H, T }) => { const { film, pic } = window.F, cv = document.getElementById('c'); cv.width = W; cv.height = H; await Promise.all(needs(film, T).map(([id, n]) => pic.wait(id, n))); draw(cv.getContext('2d', { alpha: false }), W, H, film, T, pic.get); return cv.toDataURL('image/jpeg', 0.92); };

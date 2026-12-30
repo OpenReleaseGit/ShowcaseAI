@@ -1,6 +1,6 @@
 // Plays the film straight from the editing table: the same drawing code as the render, with the narrator in step.
 import { STYLES } from '../../../shared/options.js';
-import { timeline } from '../../../shared/timeline.js';
+import { along, musicGain, swell, timeline } from '../../../shared/timeline.js';
 import { draw, filmOf, needs } from '../../../shared/compose.js';
 import { frames } from './frames.js';
 
@@ -10,14 +10,15 @@ export const artOf = (url) => { if (!url) return Promise.resolve(null); if (!art
 
 export class Player {
   constructor(canvas, id) { this.cv = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.id = id; this.pic = frames(id, 60, 1440); this.T = 0; this.playing = false; this.sounds = new Map(); this.live = []; this.on = () => {}; this.loop = this.loop.bind(this); Promise.all([480, 560, 600, 680, 740, 780].map((w) => document.fonts.load(`${w} 40px "Archivo Variable"`))).then(() => { this.dirty = true; }); this.raf = requestAnimationFrame(this.loop); }
-  use(p) { const at = this.playing; if (at) this.pause(); this.tl = timeline(p); this.film = filmOf(p, this.tl, STYLES); this.clicks = p.brief.clicks; this.keys = p.brief.keySound; const film = this.film; if (film.bg.kind === 'image' && film.bg.image) artOf(`/media/${this.id}/asset/${film.bg.image}`).then((a) => { film.art = a; this.dirty = true; }); this.T = Math.min(this.T, Math.max(0, this.tl.dur - 1)); this.dirty = true; for (const l of this.tl.lines || []) if (l.file) this.load(l.file).catch(() => {}); if (at) this.play(); }
+  use(p) { const at = this.playing; if (at) this.pause(); this.tl = timeline(p); this.film = filmOf(p, this.tl, STYLES); this.clicks = p.brief.clicks; this.keys = p.brief.keySound; const { music, musicVol, musicFile } = p.brief; this.song = !music || music === 'none' || !musicVol ? null : music === 'own' ? musicFile && `/media/${p.id}/asset/${musicFile}` : `/media/music/${music}`; this.loud = musicGain(musicVol); if (this.song) this.load(this.song).catch(() => {}); const film = this.film; if (film.bg.kind === 'image' && film.bg.image) artOf(`/media/${this.id}/asset/${film.bg.image}`).then((a) => { film.art = a; this.dirty = true; }); this.T = Math.min(this.T, Math.max(0, this.tl.dur - 1)); this.dirty = true; for (const l of this.tl.lines || []) if (l.file) this.load(l.file).catch(() => {}); if (at) this.play(); }
   close() { cancelAnimationFrame(this.raf); this.gone = true; this.quiet(); this.pic.clear(); this.ctx?.close(); }
-  load(f) { this.ctx ||= new AudioContext(); if (!this.sounds.has(f)) { const p = fetch(`/media/${this.id}/voice/${f}`).then((r) => r.arrayBuffer()).then((b) => this.ctx.decodeAudioData(b)); p.catch(() => this.sounds.delete(f)); this.sounds.set(f, p); } return this.sounds.get(f); }
+  load(f) { this.ctx ||= new AudioContext(); if (!this.sounds.has(f)) { const p = fetch(f.startsWith('/') ? f : `/media/${this.id}/voice/${f}`).then((r) => { if (!r.ok) throw new Error('missing'); return r.arrayBuffer(); }).then((b) => this.ctx.decodeAudioData(b)); p.catch(() => this.sounds.delete(f)); this.sounds.set(f, p); } return this.sounds.get(f); }
   quiet() { for (const n of this.live) try { n.stop(); } catch {} this.live = []; }
   async play() {
-    if (!this.tl?.dur) return; if (this.T >= this.tl.dur - 30) this.T = 0; this.ctx ||= new AudioContext(); const run = (this.run = {}); await this.ctx.resume(); const lines = (this.tl.lines || []).filter((l) => l.file && l.at + l.dur > this.T), bufs = await Promise.all(lines.map((l) => this.load(l.file).catch(() => null))); if (this.run !== run || this.gone) return;
+    if (!this.tl?.dur) return; if (this.T >= this.tl.dur - 30) this.T = 0; this.ctx ||= new AudioContext(); const run = (this.run = {}); await this.ctx.resume(); const lines = (this.tl.lines || []).filter((l) => l.file && l.at + l.dur > this.T), [song, ...bufs] = await Promise.all([this.song && this.load(this.song).catch(() => null), ...lines.map((l) => this.load(l.file).catch(() => null))]); if (this.run !== run || this.gone) return;
     this.t0 = this.ctx.currentTime + 0.06 - this.T / 1000; this.playing = true; this.on();
     lines.forEach((l, i) => { if (!bufs[i]) return; const n = this.ctx.createBufferSource(); n.buffer = bufs[i]; n.connect(this.ctx.destination); const at = this.t0 + l.at / 1000, late = Math.max(0, this.ctx.currentTime - at); n.start(Math.max(at, this.ctx.currentTime), late); this.live.push(n); });
+    if (song) { const n = this.ctx.createBufferSource(), g = this.ctx.createGain(), pts = swell(this.tl), from = Math.max(this.ctx.currentTime, this.t0 + this.T / 1000); n.buffer = song; n.loop = true; g.gain.setValueAtTime(along(pts, this.T) * this.loud, from); for (const [ms, k] of pts) if (ms > this.T) g.gain.linearRampToValueAtTime(k * this.loud, this.t0 + ms / 1000); n.connect(g).connect(this.ctx.destination); n.start(from, (this.T / 1000) % song.duration); this.live.push(n); }
     if (this.clicks) for (const at of this.tl.clicks) if (at > this.T) this.tick(this.t0 + at / 1000);
     if (this.keys) for (const at of this.tl.keys) if (at > this.T) this.tick(this.t0 + at / 1000, 1350, 0.022);
   }

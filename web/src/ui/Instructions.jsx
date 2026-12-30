@@ -7,7 +7,7 @@ import { assetUrl, go, toast, upload } from '../lib/api.js';
 import { shotOf } from './Map.jsx';
 import { Area, Btn, Cards, Field, IconBtn, Sheet } from './kit.jsx';
 
-const IMAGES = 'image/png,image/jpeg,image/webp', FILES = `${IMAGES},.txt,.md,.csv,.json,.html,.srt`, pic = (f) => !f.file.endsWith('.txt');
+const IMAGES = 'image/png,image/jpeg,image/webp', FILES = `${IMAGES},.pdf,.docx,.pptx,.txt,.md,.csv,.json,.html,.srt`, pic = (f) => !f.file.endsWith('.txt');
 // The pages of the index, to pick from. many: several at a time, each of them a step of its own.
 function Pages({ p, atlas, many, onPick, onClose }) {
   const [q, setQ] = useState(''), [on, setOn] = useState([]), w = q.trim().toLowerCase(), list = atlas.screens.filter((s) => !w || `${s.name} ${s.what || ''} ${s.uses.map((u) => u.name).join(' ')}`.toLowerCase().includes(w)), page = (s) => ({ id: s.id, name: s.name });
@@ -42,7 +42,7 @@ export default function Instructions({ p, atlas, put, locked, late }) {
     <section><div className="brief-h"><h3>Steps</h3><p>Optional. In the order you want to see them, each with a page of the app or a picture of your own.</p></div>
       {list.length > 0 && <ol ref={box}>{list.map((s, i) => <Step key={s._k ?? i} {...{ p, atlas, s, i }} n={list.length} set={(x) => steps((o) => o.map((y, k) => (k === i ? { ...y, ...x } : y)))} move={(by) => move(i, by)} remove={() => { steps((o) => o.filter((_, k) => k !== i)); setSaid(`Step ${i + 1} removed`); }} pick={() => setPick(i)} />)}</ol>}
       <div className="acts"><Btn onClick={() => add([{}])} disabled={list.length >= OUTLINE_MOST}><Plus size={14} />Add a step</Btn>{atlas ? <Btn onClick={() => setPick('many')} disabled={list.length >= OUTLINE_MOST}><PanelTop size={14} />Pick pages from the index</Btn> : <span className="dim">Once the app is indexed, its pages can be picked here.</span>}</div></section>
-    <section><div className="brief-h"><h3>Your files</h3><p>Optional. Pictures, a script, notes or a list of features. Drop them anywhere on this page.</p></div>
+    <section><div className="brief-h"><h3>Your files</h3><p>Optional. Pictures, a script, notes or a list of features, also as PDF, Word or PowerPoint. Drop them anywhere on this page.</p></div>
       {d.files.length > 0 && <ul className="files">{d.files.map((f) => <li key={f.file}>{pic(f) ? <img src={assetUrl(p.id, f.file)} alt="" /> : <FileText size={18} aria-hidden="true" />}<span title={f.name}>{f.name}</span><IconBtn label={`Remove ${f.name}`} onClick={() => change({ files: now.current.files.filter((x) => x.file !== f.file) })}><X size={13} /></IconBtn></li>)}</ul>}
       <div className="acts"><input ref={input} type="file" multiple accept={FILES} hidden tabIndex={-1} onChange={(e) => { const f = [...e.target.files]; e.target.value = ''; give(f); }} /><Btn busy={busy} disabled={d.files.length >= FILES_MOST} onClick={() => input.current.click()}><Upload size={14} />Upload files</Btn></div></section>
     <div className="two-c"><Field label="Must be shown">{(id) => <Area id={id} rows={2} placeholder="Drag and drop on the board, the dark theme" value={d.must} onChange={(v) => change({ must: v })} />}</Field><Field label="Who is watching">{(id) => <Area id={id} rows={2} placeholder="Freelance designers" value={d.audience} onChange={(v) => change({ audience: v })} />}</Field></div>
