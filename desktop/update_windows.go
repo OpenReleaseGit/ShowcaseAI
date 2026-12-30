@@ -61,12 +61,12 @@ type updater struct {
 	exe, data, scope string
 	mu               sync.Mutex
 	window           uintptr
+	shown            chan struct{} // closed once there is a window
 }
 
 func (u *updater) opened(window uintptr) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
 	u.window = window
+	close(u.shown)
 }
 
 func (u *updater) env(args []string) (env []string) {
@@ -88,6 +88,8 @@ func (u *updater) answer(line string, reply io.Writer) {
 	if len(f) != 5 {
 		return
 	}
+	// The service is up before the window is, and there has to be one to ask from and to close.
+	<-u.shown
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	path, _ := base64.StdEncoding.DecodeString(f[4])
@@ -115,16 +117,12 @@ func (u *updater) answer(line string, reply io.Writer) {
 	closeWindow(u.window)
 }
 
-// closeWindow closes the window the way a person does. A message to the thread alone, which is what the window's own
-// Dispatch and Terminate use, is lost when Windows runs a message loop of its own at that moment, and then the
-// installer waits for nothing. A window that doesn't answer at all is not waited for either: the leash ends the service.
+// closeWindow closes the window the way a person does. The installer is waiting, so a window that doesn't answer is not
+// waited for: this program ends, and the leash ends the service.
 func closeWindow(window uintptr) {
 	const wmClose = 0x10
 	windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW").Call(window, wmClose, 0, 0)
-	time.Sleep(4 * time.Second)
-	b := make([]byte, 1<<20)
-	os.WriteFile(filepath.Join(stateDir(), "hung.txt"), b[:runtime.Stack(b, true)], 0600) // temporary
-	time.Sleep(8 * time.Second)
+	time.Sleep(12 * time.Second)
 	os.Exit(0)
 }
 

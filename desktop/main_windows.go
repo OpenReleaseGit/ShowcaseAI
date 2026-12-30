@@ -132,7 +132,7 @@ func run() error {
 		return fmt.Errorf("Part of ShowcaseAI is missing. Install it again from github.com/OpenReleaseGit/ShowcaseAI. Your projects are not affected.")
 	}
 	go tidy(data)
-	up := &updater{exe: exe, data: data, scope: installed(exe)}
+	up := &updater{exe: exe, data: data, scope: installed(exe), shown: make(chan struct{})}
 	logFile := filepath.Join(data, "app.log")
 	log, _ := os.Create(logFile)
 	defer log.Close()

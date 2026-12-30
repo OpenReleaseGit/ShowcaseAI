@@ -42,19 +42,17 @@ Until 'the pretend GitHub answers' 30 { try { (Invoke-RestMethod http://127.0.0.
 $env:SHOWCASE_UPDATE_FEED = 'http://127.0.0.1:8123'; $env:SHOWCASE_TOKEN = 'test-token'; $env:PORT = '8877'
 Start-Process $exe
 Until 'the installed app finds the new version by itself' 60 { (Ask '/api/state').update.latest -eq '9.9.9' }
-Start-Sleep 6; Shot 'update-1'
-Check (-not (Test-Path "$state\app-0123")) 'what the portable version unpacked is gone'
+# At once, while the window is still being made: the update has to wait for it.
 $first = (Get-Process ShowcaseAI).Id
-Write-Host "Responding before: $((Get-Process ShowcaseAI).Responding)"
 Ask '/api/update' 'POST' | Out-Null
 Until 'Windows starts the installer' 60 { (Ask '/api/state').update.state -eq 'restarting' -or -not (Get-Process -Id $first -ErrorAction SilentlyContinue) }
 $since = Get-Date
 Until 'the app closes for the update' 30 { -not (Get-Process -Id $first -ErrorAction SilentlyContinue) }
-Write-Host "It took $([int]((Get-Date) - $since).TotalSeconds) s to close"
-Get-Content "$state\hung.txt" -ErrorAction SilentlyContinue
+Check (((Get-Date) - $since).TotalSeconds -lt 10) 'the window closes by itself, without being ended'
 Start-Sleep 2; Shot 'update-2'
 Until 'it opens again as 9.9.9' 180 { (Ask '/api/state').update.version -eq '9.9.9' }
 Start-Sleep 5; Shot 'update-3'
+Check (-not (Test-Path "$state\app-0123")) 'what the portable version unpacked is gone'
 Check (-not (Test-Path "$dir\app\server\old.mjs")) 'nothing of the old version is left'
 Check (Test-Path $lnk) 'it is still on the desktop'
 Check ((Get-ItemProperty $key).DisplayVersion -eq '9.9.9') 'Windows lists 9.9.9'
