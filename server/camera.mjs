@@ -33,7 +33,7 @@ export class Camera extends Recorder {
       const { windowId } = await c.cdp.send('Browser.getWindowForTarget');
       for (let i = 0; i < 3; i++) { const [w, h] = await c.page.evaluate(() => [innerWidth, innerHeight]); if (w === c.view[0] && h === c.view[1]) break; const { bounds } = await c.cdp.send('Browser.getWindowBounds', { windowId }); await c.cdp.send('Browser.setWindowBounds', { windowId, bounds: { width: bounds.width + c.view[0] - w, height: bounds.height + c.view[1] - h } }); await pause(150); }
       // A link that wants a new tab opens in the filmed one. Links that leave the app go nowhere.
-      c.ctx.on('page', async (p) => { if (p === c.page) return; const to = p.url() !== 'about:blank' ? p.url() : await p.waitForURL((u) => String(u) !== 'about:blank', { timeout: 3000, waitUntil: 'commit' }).then(() => p.url(), () => ''); await p.close().catch(() => {}); if (to && c.stays(to)) c.page.goto(to).catch(() => {}); });
+      c.ctx.on('page', async (p) => { if (p === c.page || c.side) return; const to = p.url() !== 'about:blank' ? p.url() : await p.waitForURL((u) => String(u) !== 'about:blank', { timeout: 3000, waitUntil: 'commit' }).then(() => p.url(), () => ''); await p.close().catch(() => {}); if (to && c.stays(to)) c.page.goto(to).catch(() => {}); });
       await c.page.route('**/*', (r) => { const q = r.request(); return q.isNavigationRequest() && q.frame() === c.page.mainFrame() && !c.stays(q.url()) ? r.abort('aborted') : r.continue(); });
       await c.go(url); await c.roll(); return c;
     } catch (e) { await c.close(); throw e; }
@@ -66,12 +66,34 @@ export class Camera extends Recorder {
   }
   stays(url) { try { const u = new URL(url); return u.protocol === 'about:' || u.protocol === 'blob:' || (this.guest && u.protocol === this.home.protocol && !/^https?:$/.test(u.protocol)) || u.host === this.home.host || (/^(localhost|127\.0\.0\.1)$/.test(u.hostname) && /^(localhost|127\.0\.0\.1)$/.test(this.home.hostname)) || (this.home.hostname.includes('.') && u.hostname.split('.').slice(-2).join('.') === this.home.hostname.split('.').slice(-2).join('.')); } catch { return false; } }
   get gone() { return this.page.isClosed(); }
+  async ended() { return this.gone; }
   async close() { if (this.browser) await this.browser.close().catch(() => {}); else await this.ctx?.close().catch(() => {}); if (this.profile) try { rmSync(this.profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 }); } catch {} }
 
   // ---------- Looking ----------
   eval(fn, arg) { return this.page.evaluate(fn, arg); }
   // deep: everything on the page, also what is far below the fold.
   async look(deep = this.deep) { for (let i = 0; ; i++) try { return await this.eval((d) => window.__sc.look(d), deep); } catch (e) { if (i > 4) throw e; await pause(400); } }
+  // Reads several pages at once, each in a tab of its own next to the filmed one, and hands over what is on them. Nothing is
+  // pressed. An app that lives inside a program of its own has only its own window, so there this does nothing.
+  async peek(urls, each) {
+    if (this.guest || !urls.length) return false; const line = [...urls], one = async () => {
+      const tab = await this.ctx.newPage(); try {
+        await tab.route('**/*', (r) => { const q = r.request(); return q.isNavigationRequest() && !this.stays(q.url()) ? r.abort('aborted') : r.continue(); }); tab.on('dialog', (d) => d.dismiss().catch(() => {}));
+        for (let u; (u = line.shift());) {
+          this.signal?.throwIfAborted(); try {
+            const r = await tab.goto(new URL(u.href, this.home).href, { waitUntil: 'domcontentloaded', timeout: 15e3 }); if (r && r.status() >= 400) { await each(u, null); continue; }
+            const end = Date.now() + 5000; await pause(120); while (Date.now() < end && (await tab.evaluate(() => window.__sc.quiet()).catch(() => 0)) < 350) await pause(60);
+            await each(u, await tab.evaluate(() => window.__sc.look(true)), await tab.screenshot({ type: 'jpeg', quality: 80, timeout: 5000 }).catch(() => null));
+          } catch (e) { this.signal?.throwIfAborted(); console.error('peek:', String(e.message).split('\n')[0]); }
+        }
+      } finally { await tab.close().catch(() => {}); }
+    };
+    this.side = true; try { await Promise.all(Array.from({ length: Math.min(5, line.length) }, one)); } finally { this.side = false; await this.page.bringToFront().catch(() => {}); } return true;
+  }
+  // One picture of the page as it is, for an AI that can see.
+  picture() { return this.last; }
+  // An error page a developer's server puts over the app, in its own words.
+  ill() { return this.eval(() => { const o = document.querySelector('vite-error-overlay'), n = document.querySelector('nextjs-portal'), w = document.querySelector('#webpack-dev-server-client-overlay'), t = (r) => (r?.textContent || '').replace(/\s+/g, ' ').trim(); const a = o ? t(o.shadowRoot?.querySelector('.message-body') || o.shadowRoot) : ''; if (a) return a.slice(0, 1500); const d = n?.shadowRoot?.querySelector('[role=dialog], [data-nextjs-dialog]'); if (d) return t(d).slice(0, 1500); if (w) { try { return t(w.contentDocument?.body).slice(0, 1500) || 'The build failed.'; } catch { return 'The build failed.'; } } return ''; }).catch(() => ''); }
   fresh() { return this.eval(() => window.__sc.fresh()).catch(() => {}); }
   changed() { return this.eval(() => window.__sc.changed()); }
   colors() { return this.eval(() => window.__sc.colors()); }
@@ -87,8 +109,10 @@ export class Camera extends Recorder {
   // ---------- Hands ----------
   point(x, y) { return this.page.mouse.move(x, y); }
   async perform(s, rec) {
-    const wait = (ms) => pause(this.quick ? ms / 6 : ms), acts = /^(click|double|press|drag|choose)$/.test(s.do) || s.enter;
+    const wait = (ms) => pause(this.quick ? ms / 6 : ms), acts = /^(click|double|right|press|drag|choose)$/.test(s.do) || s.enter;
+    const point = !s.ref && s.x > 0 && s.y > 0 && s.x < this.view[0] && s.y < this.view[1];
     const spot = async () => {
+      if (point) { rec.name = ''; rec.rect = box({ x: s.x - 14, y: s.y - 14, w: 28, h: 28 }, this.view); return { x: s.x, y: s.y, w: 0, h: 0, role: '' }; }
       let r = s.ref && (await this.eval((n) => window.__sc.at(n), s.ref)); if (!r) throw new Error('That item is no longer on the page. Look again.');
       if (r.disabled && s.do === 'click') throw new Error(`"${r.name}" is disabled right now.`);
       const y = r.y; await this.eval(([n, q]) => window.__sc.bring(n, q), [s.ref, this.quick]); await this.settle(1500, 160);
@@ -99,13 +123,14 @@ export class Camera extends Recorder {
     };
     const press = async (r) => { const wide = r.w > 260 && /^(textbox|searchbox|combobox)$/.test(r.role); await this.move(r.x + (wide ? Math.min(120, r.w * 0.3) : r.w / 2), r.y + Math.min(r.h / 2, 60)); await wait(90); rec.click = Date.now(); await this.page.mouse.down(); await pause(this.quick ? 15 : 70); await this.page.mouse.up(); };
     if (s.do === 'click') await press(await spot());
+    else if (s.do === 'right') { const r = await spot(); await this.move(r.x + r.w / 2, r.y + Math.min(r.h / 2, 60)); await wait(90); rec.click = Date.now(); await this.page.mouse.click(...this.mouse, { button: 'right' }); }
     else if (s.do === 'double') { const r = await spot(); await press(r); await this.page.mouse.down({ clickCount: 2 }); await this.page.mouse.up({ clickCount: 2 }); }
     else if (s.do === 'hover') { const r = await spot(); await this.move(r.x + r.w / 2, r.y + r.h / 2); await wait(350); }
     // Brings something into the picture to talk about. The pointer keeps out of it.
     else if (s.do === 'show') { const r = await spot(); rec.show = true; if (r.w * r.h < this.view[0] * this.view[1] * 0.4) { const [x, y] = this.mouse; if (x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) await this.move(Math.min(this.view[0] - 30, r.x + r.w + 24), Math.min(this.view[1] - 30, r.y + r.h + 24)); } await wait(500); }
     else if (s.do === 'type') {
       const r = await spot(); if (r.role === 'file') throw new Error('Files cannot be uploaded here. Take another way.');
-      await press(r); await this.eval((n) => window.__sc.empty(n), s.ref); const text = String(s.text ?? '').slice(0, 600), each = Math.min(58, 2600 / Math.max(1, text.length)) * this.typing, hush = r.type === 'password' || SECRET.test(text) || this.secrets().some((x) => text.includes(x)); rec.typed = hush ? '' : text; rec.keys = [];
+      await press(r); if (point) await this.page.keyboard.press('Control+A'); else await this.eval((n) => window.__sc.empty(n), s.ref); const text = String(s.text ?? '').slice(0, 600), each = Math.min(58, 2600 / Math.max(1, text.length)) * this.typing, hush = r.type === 'password' || SECRET.test(text) || this.secrets().some((x) => text.includes(x)); rec.typed = hush ? '' : text; rec.keys = [];
       // Every key is noted with its moment, so the film can show it being pressed. A password is noted as dots.
       await pause(120); for (const ch of text) { if (ch === '\n') { rec.keys.push([Date.now(), 'Shift+Enter', 1]); await this.page.keyboard.press('Shift+Enter'); } else { rec.keys.push([Date.now(), hush ? '•' : ch]); await this.page.keyboard.type(ch); } await pause(each * (0.6 + Math.random() * 0.8)); }
       if (s.enter) { await pause(260); rec.keys.push([Date.now(), 'Enter', 1]); await this.page.keyboard.press('Enter'); }
@@ -115,7 +140,7 @@ export class Camera extends Recorder {
       const by = Math.max(-2400, Math.min(2400, +s.by || 500)); if (s.ref) { const r = await spot(); await this.move(r.x + r.w / 2, r.y + Math.min(r.h / 2, this.view[1] / 2)); }
       const n = Math.max(14, Math.round(Math.abs(by) / 14)); let done = 0; for (let i = 1; i <= n; i++) { const p = i / n, to = by * (p * p * (3 - 2 * p)); await this.page.mouse.wheel(0, to - done); done = to; await pause(15); }
     } else if (s.do === 'drag') {
-      const r = await spot(), to = await this.eval((n) => window.__sc.at(n), s.to); if (!to) throw new Error('The place to drop it is not on the page.');
+      const r = await spot(), to = s.to ? await this.eval((n) => window.__sc.at(n), s.to) : s.tox > 0 ? { x: s.tox, y: s.toy, w: 0, h: 0 } : null; if (!to) throw new Error('The place to drop it is not on the page.');
       await this.move(r.x + r.w / 2, r.y + r.h / 2); rec.click = Date.now(); await this.page.mouse.down(); await pause(160); await this.move(to.x + to.w / 2, to.y + Math.min(to.h / 2, 80)); await pause(200); await this.page.mouse.up(); rec.rect = around(rec.rect, box(to, this.view));
     } else if (s.do === 'open') { if (!this.stays(new URL(s.path || '/', this.home).href)) throw new Error('Stay inside the app.'); await this.go(s.path || '/'); }
     else if (s.do === 'wait') { const end = Date.now() + Math.min(90, +s.seconds || 8) * 1000; while (Date.now() < end) { this.signal?.throwIfAborted(); if (s.for && (await this.look()).items.some((x) => x.name.toLowerCase().includes(String(s.for).toLowerCase()))) break; await pause(300); } }

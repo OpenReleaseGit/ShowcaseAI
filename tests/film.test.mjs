@@ -68,7 +68,7 @@ test('a vertical film of an app the person set up by hand', { timeout: 280e3 }, 
     const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? walk(join(d, f.name)) : [join(d, f.name)])); for (const f of walk(s.home)) if (!/\.(jpg|mp4|wav)$/.test(f) && statSync(f).size < 4e6) assert.ok(!readFileSync(f).includes(SECRET), f);
     // It learned from the manual, and planned from the outline.
     assert.ok(sent.includes('quokka'), 'the manual reached the AI'); assert.equal(p.know.summary, 'Tidy keeps a short list.'); assert.deepEqual([p.know.sources.length, p.know.sources[0].title, p.know.missed], [1, 'Tidy manual', []]);
-    assert.ok(sent.includes('Adding a task') && /rough guide/.test(sent) && sent.includes('1. Add a task')); assert.deepEqual(p.scenes.map((x) => x.covers), [[1], [2]]); assert.ok(p.log.some((l) => /cannot look at pictures/.test(l.text)));
+    assert.ok(sent.includes('Adding a task') && /THE MAKER'S STEPS/.test(sent) && sent.includes('1. Add a task')); assert.deepEqual(p.scenes.map((x) => x.covers), [[1], [2]]); assert.ok(p.log.some((l) => /cannot look at pictures/.test(l.text)));
     // The film has the platform's shape, and the keys that were pressed are in it.
     assert.deepEqual(p.scenes[0].take.size, [820, 1280]); assert.ok(p.scenes[0].take.steps.some((x) => x.keys?.some((k) => k[1] === 'Enter' && k[2]))); assert.ok(p.report.some((r) => r.ok && /Short enough for Instagram Reel/.test(r.text)));
     const v = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', p.film.file])).streams.find((x) => x.codec_type === 'video'); assert.deepEqual([v.width, v.height, v.r_frame_rate], [1080, 1920, '30/1']);

@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, copyFileSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, normalize, sep } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
+import { read } from './docs.mjs';
 import { secretFile } from './source.mjs';
 import { STATE, dirOf } from './store.mjs';
 
@@ -16,24 +17,34 @@ for (const d of [INBOX, UPLOADS]) mkdirSync(d, { recursive: true });
 for (const d of [INBOX, UPLOADS]) for (const f of readdirSync(d)) { try { if (Date.now() - statSync(join(d, f)).mtimeMs > 7 * 864e5) rmSync(join(d, f), { recursive: true, force: true }); } catch { /* in use */ } }
 
 // ---------- Pictures ----------
-export const IMAGE_MOST = 8e6, ASSET = /^[0-9a-f]{12}\.(jpg|png|webp)$/;
+export const IMAGE_MOST = 8e6, ASSET = /^[0-9a-f]{12}\.(jpg|png|webp)$/, GIVEN = /^[0-9a-f]{12}\.(jpg|png|webp|txt)$/;
 // A picture is what its first bytes say it is, whatever it is called.
 const kindOf = (b) => (b.length > 12 && b[0] === 0xff && b[1] === 0xd8 ? 'jpg' : b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'png' : b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'webp' : '');
 export function keepImage(buf, dir = INBOX) {
   const kind = kindOf(buf); if (!kind) throw oops('That is not a picture this can use. Use a JPEG, PNG or WebP.');
   mkdirSync(dir, { recursive: true }); const file = `${id()}.${kind}`; writeFileSync(join(dir, file), buf, { mode: 0o600 }); return file;
 }
+// Something that goes with the instructions: a picture, or notes of any kind that are plain text inside.
+export function keepFile(buf, name = '', dir = INBOX) {
+  const label = basename(String(name)).slice(0, 80) || 'File'; if (kindOf(buf)) return { file: keepImage(buf, dir), name: label };
+  let text = ''; try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { /* not text */ } if (!text.trim() || text.includes('\0') || text.startsWith('%PDF')) throw oops('This can use pictures (JPEG, PNG, WebP) and text files, such as .txt, .md, .csv or .html. Copy the text out of other files, such as a PDF or a Word file, into the instructions.');
+  if (/\.html?$/i.test(label)) text = read(text, 'http://localhost/').text; mkdirSync(dir, { recursive: true }); const file = `${id()}.txt`; writeFileSync(join(dir, file), text.slice(0, 200e3), { mode: 0o600 }); return { file, name: label };
+}
 export const assetsOf = (project) => join(dirOf(project), 'asset');
 // Pictures a new project names come out of the inbox into the project's own folder. Names that lead nowhere are dropped.
 export function adopt(project, brief) {
-  const dir = assetsOf(project), take = (f) => { if (!ASSET.test(f || '')) return ''; const to = join(dir, f); if (existsSync(to)) return f; const from = join(INBOX, f); if (!existsSync(from)) return ''; mkdirSync(dir, { recursive: true }); copyFileSync(from, to); rmSync(from, { force: true }); return f; };
+  const dir = assetsOf(project), take = (f) => { if (!GIVEN.test(f || '')) return ''; const to = join(dir, f); if (existsSync(to)) return f; const from = join(INBOX, f); if (!existsSync(from)) return ''; mkdirSync(dir, { recursive: true }); copyFileSync(from, to); rmSync(from, { force: true }); return f; };
   brief.bgImage = take(brief.bgImage); if (brief.bg === 'image' && !brief.bgImage) brief.bg = 'auto';
-  brief.outline = (brief.outline || []).map((s) => { const image = take(s.image); return { text: s.text, ...(image ? { image } : {}) }; }).filter((s) => s.text || s.image);
+  brief.outline = (brief.outline || []).map((s) => { const image = take(s.image); return { text: s.text, ...(s.page ? { page: s.page } : {}), ...(image ? { image } : {}) }; }).filter((s) => s.text || s.image || s.page);
+  brief.files = (brief.files || []).filter((f) => take(f.file));
   return brief;
 }
 export const MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
-// The outline's pictures, for an AI that can look at them.
-export const pictures = (project, outline = []) => outline.filter((s) => s.image).map((s) => { try { return { type: MIME[s.image.split('.').pop()], data: readFileSync(join(assetsOf(project), s.image)).toString('base64') }; } catch { return null; } }).filter(Boolean);
+// The pictures of the instructions, for an AI that can look at them: those of the steps first, then the uploaded ones.
+export const pictures = (project, { outline = [], files = [] }) => [...outline, ...files.filter((f) => ASSET.test(f.file)).map((f) => ({ image: f.file }))].filter((s) => s.image).map((s) => { try { return { type: MIME[s.image.split('.').pop()], data: readFileSync(join(assetsOf(project), s.image)).toString('base64') }; } catch { return null; } }).filter(Boolean);
+
+// What the uploaded notes say.
+export const texts = (project, files = []) => files.filter((f) => f.file.endsWith('.txt')).map((f) => { try { return { name: f.name, text: readFileSync(join(assetsOf(project), f.file), 'utf8') }; } catch { return null; } }).filter(Boolean);
 
 // ---------- A project as a zip ----------
 export const ZIP_MOST = 400e6;

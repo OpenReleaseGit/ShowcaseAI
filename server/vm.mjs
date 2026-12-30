@@ -157,7 +157,7 @@ export class Machine {
   path(dir, sub) { return sub ? (LOCAL ? join(dir, sub) : path.win32.join(dir, sub)) : dir; }
   async browser(args) { const { port } = await this.do('browser', { args }); return `http://127.0.0.1:${await this.tunnel(port)}`; }
   // The same as Room in workspace.mjs, in there.
-  room({ say = this.say } = {}) { return { run: (command, { signal, limit, cwd, env }) => this.do('run', { command, cwd, env, limit }, { signal, say }), start: async (r, { signal } = {}) => (await this.do('start', r, { signal, say })).url, stop: async () => {} }; }
+  room({ say = this.say } = {}) { return { run: (command, { signal, limit, cwd, env }) => this.do('run', { command, cwd, env, limit }, { signal, say }), start: async (r, { signal } = {}) => (await this.do('start', r, { signal, say })).url, equip: (tools, { signal, cwd } = {}) => this.do('equip', { tools, cwd }, { signal, say }), stop: async () => {} }; }
 
   async close() {
     if (this.closing) return this.closing; return (this.closing = (async () => {

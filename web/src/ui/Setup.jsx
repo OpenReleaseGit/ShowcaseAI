@@ -1,6 +1,7 @@
 // Settings: the AI that plans and writes, and the voice that narrates.
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ExternalLink, Play, Square } from 'lucide-react';
+import { JOBS } from '../../../shared/options.js';
 import { call, go, set, toast, useStore } from '../lib/api.js';
 import { Area, Btn, Cards, Field, Range, Select, Sheet } from './kit.jsx';
 import { Version } from './Update.jsx';
@@ -11,16 +12,19 @@ export default function Setup() {
 }
 const visit = (to) => go(() => call(`/api/visit/${to}`, 'POST', {}));
 const Plug = ({ on, name, line, children, extra }) => <div className={`plug ${on ? 'on' : ''}`}><span className="plug-t"><b>{name}{on && <Check size={15} aria-label="Connected" />}</b><small>{line}</small></span><span className="acts">{children}</span>{extra}</div>;
+const every = (models) => ['chatgpt', 'openrouter'].map((k) => models[k].length > 0 && <optgroup key={k} label={k === 'chatgpt' ? 'ChatGPT' : 'OpenRouter'}>{models[k].map((m) => <option key={m.id} value={`${k}|${m.id}`}>{m.name}</option>)}</optgroup>);
 function Brain({ a }) {
-  const [busy, setBusy] = useState(''), [key, setKey] = useState(''), [paste, setPaste] = useState(false), [models, setModels] = useState(null), on = a.chatgpt.on || a.openrouter.on;
+  const [busy, setBusy] = useState(''), [key, setKey] = useState(''), [paste, setPaste] = useState(false), [models, setModels] = useState(null), [crew, setCrew] = useState(null), on = a.chatgpt.on || a.openrouter.on;
   useEffect(() => { if (on) call('/api/models').then(setModels, () => {}); else setModels(null); }, [on, a.chatgpt.on, a.openrouter.on]);
+  useEffect(() => { if (on) call('/api/crew').then(setCrew, () => {}); else setCrew(null); }, [on, a]);
   const act = async (id, method, body) => { setBusy(id); const r = await go(() => call(`/api/${id}`, method, body)); setBusy(''); if (r) { set({ account: r }); setPaste(false); setKey(''); } };
-  const pick = async (val) => { const [provider, ...m] = val.split('|'), r = await go(() => call('/api/brain', 'PUT', { provider, model: m.join('|') })); if (r) set({ account: r }); };
-  return <section><h3>AI</h3><p className="dim">Learns the app, plans the video, films it and writes the script. One of these is enough. Pictures in an outline are only looked at by an OpenRouter model that can see.</p>
+  const pick = async (val, job) => { const [provider, ...m] = val.split('|'), r = await go(() => call('/api/brain', 'PUT', { provider, model: m.join('|'), ...(job ? { job } : {}) })); if (r) set({ account: r }); };
+  return <section><h3>AI</h3><p className="dim">Learns the app, plans the video, films it and writes the script. One of these is enough. With both, ChatGPT does the thinking and an OpenRouter model that can see does the looking.</p>
     <Plug on={a.chatgpt.on} name="ChatGPT" line={a.chatgpt.on ? a.chatgpt.who || 'Connected' : 'Uses the plan you already have'}>{a.chatgpt.on ? <Btn size="sm" onClick={() => act('chatgpt', 'DELETE')}>Sign out</Btn> : busy === 'chatgpt' ? <Btn size="sm" onClick={() => call('/api/chatgpt/cancel', 'POST', {})}>Cancel</Btn> : <Btn size="sm" kind="pri" onClick={() => act('chatgpt', 'POST', {})}>Sign in</Btn>}</Plug>
     <Plug on={a.openrouter.on} name="OpenRouter" line={a.openrouter.on ? 'Connected' : 'Any model, pay for what you use'} extra={paste && !a.openrouter.on && <form className="paste" onSubmit={(e) => { e.preventDefault(); act('openrouter', 'POST', { key }); }}><Field label="OpenRouter key" hint="Kept on this computer only">{(id, hint) => <div className="with-btn"><input id={id} aria-describedby={hint} className="inp" type="password" autoComplete="off" autoFocus placeholder="sk-or-…" value={key} onChange={(e) => setKey(e.target.value)} /><Btn kind="pri" type="submit" disabled={!key.trim()}>Save</Btn></div>}</Field></form>}>{a.openrouter.on ? <Btn size="sm" onClick={() => act('openrouter', 'DELETE')}>Disconnect</Btn> : busy === 'openrouter' ? <Btn size="sm" onClick={() => call('/api/openrouter/cancel', 'POST', {})}>Cancel</Btn> : <><Btn size="sm" aria-expanded={paste} onClick={() => setPaste(!paste)}>Paste a key</Btn><Btn size="sm" kind="pri" onClick={() => act('openrouter', 'POST', {})}>Connect</Btn></>}</Plug>
     {busy && !paste && <p className="dim" role="status">Finish signing in in your browser</p>}
-    {models && <Field label="Model">{(id) => <span className="select"><select id={id} className="inp" value={a.brain.provider ? `${a.brain.provider}|${a.brain.model || ''}` : ''} onChange={(e) => pick(e.target.value)}><option value="">Best available</option>{['chatgpt', 'openrouter'].map((k) => models[k].length > 0 && <optgroup key={k} label={k === 'chatgpt' ? 'ChatGPT' : 'OpenRouter'}>{models[k].map((m) => <option key={m.id} value={`${k}|${m.id}`}>{m.name}</option>)}</optgroup>)}</select><ChevronDown size={14} aria-hidden="true" /></span>}</Field>}
+    {models && <Field label="AI for everything">{(id) => <span className="select"><select id={id} className="inp" value={a.brain.provider ? `${a.brain.provider}|${a.brain.model || ''}` : ''} onChange={(e) => pick(e.target.value)}><option value="">Best available</option>{every(models)}</select><ChevronDown size={14} aria-hidden="true" /></span>}</Field>}
+    {models && crew && <details className="crew"><summary>Who does what</summary><ul>{JOBS.map(([id, name, does]) => { const c = crew[id], own = a.brain.jobs?.[id]; return <li key={id}><b>{name}</b><small>{does}</small><span className="select"><select className="inp" aria-label={`AI for the ${name.toLowerCase()}`} value={own ? `${own.provider}|${own.model || ''}` : ''} onChange={(e) => pick(e.target.value, id)}><option value="">{c ? `Automatic: ${c.name}${c.provider === 'chatgpt' ? ', ChatGPT' : ''}` : 'Automatic'}</option>{every(models)}</select><ChevronDown size={14} aria-hidden="true" /></span>{c && /^(map|drive)$/.test(id) && <small>{c.sees ? 'Looks at pictures of the screen' : 'Reads the screen as text. A model on OpenRouter that can see does better with programs that draw their own buttons.'}</small>}</li>; })}</ul></details>}
   </section>;
 }
 function Voice({ v, a }) {

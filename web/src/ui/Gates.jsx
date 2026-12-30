@@ -44,7 +44,8 @@ export function RunGate({ p }) {
 }
 // A program that can only be filmed in plain sight.
 export function FrontGate({ p }) {
-  return <div className="gate"><header><MonitorUp size={18} aria-hidden="true" /><div><h2>{p.name} has to be on the screen to be filmed</h2><p>It draws straight to the graphics card, and Windows shows none of that on a hidden desktop. ShowcaseAI can bring its own desktop to the front while it explores and records. Your windows stay as they are and come back afterwards.</p></div></header>
+  const still = p.ask?.why === 'still';
+  return <div className="gate"><header><MonitorUp size={18} aria-hidden="true" /><div><h2>{still ? `${p.name} only listens to a real mouse` : `${p.name} has to be on the screen to be filmed`}</h2><p>{still ? 'Every control, key and idea of the AI was tried on the hidden desktop, and nothing in it reacted. On your screen it gets a real mouse and keyboard. ShowcaseAI brings its own desktop to the front while it explores and records. Your windows stay as they are and come back afterwards.' : 'It draws straight to the graphics card, and Windows shows none of that on a hidden desktop. ShowcaseAI can bring its own desktop to the front while it explores and records. Your windows stay as they are and come back afterwards.'}</p></div></header>
     <Notice kind="warn">Your screen is taken over while it works. Press Ctrl + Shift + F12 at any time to come back.</Notice>
     <footer className="acts"><Btn kind="pri" onClick={() => act(p, 'go', { front: true })}><MonitorUp size={14} />Use my screen</Btn><Btn onClick={() => act(p, 'stop')}>Not now</Btn></footer></div>;
 }

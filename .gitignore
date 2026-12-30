@@ -12,3 +12,5 @@ tests/winapp/bin/
 tests/winapp/obj/
 shots/
 desktop/*.syso
+tests/winpaint/bin/
+tests/winpaint/obj/

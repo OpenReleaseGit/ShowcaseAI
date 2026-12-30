@@ -52,6 +52,11 @@ namespace Showcase
         [DllImport(U)] public static extern short VkKeyScanW(char c);
         [DllImport(U, SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] i, int size);
         [DllImport(U)] public static extern int GetSystemMetrics(int i);
+        [DllImport(U)] public static extern IntPtr GetMenu(IntPtr h);
+        [DllImport(U)] public static extern int GetMenuItemCount(IntPtr m);
+        [DllImport(U)] public static extern bool GetMenuItemRect(IntPtr h, IntPtr m, uint i, out RECT r);
+        [DllImport(U)] public static extern uint GetMenuState(IntPtr m, uint i, uint how);
+        [DllImport(U, CharSet = CharSet.Unicode)] public static extern int GetMenuStringW(IntPtr m, uint i, StringBuilder s, int n, uint how);
         [DllImport(U)] public static extern IntPtr GetDC(IntPtr h);
         [DllImport(U)] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
         [DllImport(U)] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);

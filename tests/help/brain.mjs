@@ -14,10 +14,14 @@ export async function brain(script, { voice = tone, port = 0 } = {}) {
     if (/From a repo you work out/.test(system)) return script.read;
     if (/^You study an app/.test(system)) return script.learn || { summary: 'It is used from its first page.', flows: [], terms: [], avoid: [] };
     if (/^You label the screens/.test(system)) return { screens: Object.fromEntries(last.match(/for each of: (.+?)\. Say/)[1].split(', ').map((id) => [id, `where ${id} is used`])) };
+    if (/^You keep the written site map/.test(system)) return script.jot ? script.jot(last) : { screens: Object.fromEntries((last.match(/for each of (S[^,]*(?:, S\d+)*)/)?.[1] || '').split(', ').filter(Boolean).map((id) => [id, `where ${id} is used`])), notes: ['A new task lands on top of the board.'], old: [] };
     if (/^You pick the screens/.test(system)) return { screens: script.choose ? script.choose(last) : ['S1'] };
+    if (/^You direct short product films. Some/.test(system)) return script.replan ? script.replan(last) : { scenes: [] };
+    if (/^You explore a program/.test(system)) return script.scout ? script.scout(last) : { refs: [], keys: [] };
     if (/^You direct short product films/.test(system)) return typeof script.plan === 'function' ? script.plan(last) : script.plan;
     if (/^You operate an app/.test(system)) {
-      const title = system.match(/Scene "(.+?)":/)[1], todo = script.scenes[title], i = (at[title] ??= 0); if (!todo || i >= todo.length) { at[title] = 0; return { steps: [], done: true }; }
+      const title = system.match(/Scene "(.+?)":/)[1], todo = script.scenes?.[title], i = (at[title] ??= 0); if (!todo || i >= todo.length) { at[title] = 0; return { steps: [], done: true }; }
+      if (typeof todo[i] === 'function') { at[title]++; return todo[i](last); }
       const s = { ...todo[i] }, find = (re) => { const m = last.split('\n').filter((l) => l.startsWith('[') && new RegExp(re).test(l)).at(0); return m ? +m.match(/\[(\d+)\]/)[1] : 0; };
       if (s.on) { s.ref = find(s.on); if (!s.ref) { if (s.maybe) { at[title]++; return answer({ messages }); } return { steps: [{ do: 'wait', seconds: 1, keep: false }] }; } } if (s.onto) s.to = find(s.onto); at[title]++; return { steps: [s], done: at[title] >= todo.length };
     }
@@ -25,7 +29,7 @@ export async function brain(script, { voice = tone, port = 0 } = {}) {
     if (/^You edit narration for length/.test(system)) return { lines: script.refit || [] };
     if (/^You prepare product demo films. From an app/.test(system)) return script.pages || script.read;
     if (/^You check narration/.test(system)) return { fixes: [] };
-    if (/^You get apps running/.test(system)) return script.fix;
+    if (/^You get apps running/.test(system)) return typeof script.fix === 'function' ? script.fix(last) : script.fix;
     throw new Error(`nothing to say to: ${system.slice(0, 80)}`);
   };
   const server = createServer(async (req, res) => {

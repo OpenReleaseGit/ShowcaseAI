@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { Camera } from './camera.mjs';
 import { Recorder, VIEW, box, pause } from './recorder.mjs';
+import { hintOf, pixels, sight, words as wordsIn } from './sight.mjs';
 import { SECRET } from './source.mjs';
 import { freePort } from './workspace.mjs';
 
@@ -54,6 +55,7 @@ export class Stage {
     }
   }
 }
+const inside = (r, [x, y, w, h]) => { const cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2; return cx >= x && cx < x + w && cy >= y && cy < y + h; };
 // Programs that bring the engine of a browser along.
 export function isChromium(path) { const d = dirname(path); return ['resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'libcef.dll'].filter((f) => existsSync(join(d, f))).length >= 2; }
 
@@ -65,47 +67,81 @@ export function installed(roots = [process.env.PROGRAMDATA, process.env.APPDATA]
 // A native program: read through Windows' accessibility tree, used through it too, and filmed window by window.
 export class Desk extends Recorder {
   static async on(stage, { signal, typing }) {
-    const c = new Desk({ signal, typing, view: stage.size }); c.stage = stage; c.home = null; c.native = true; stage.onFrame = (buf, at) => c.frame(buf, at); await stage.ask('roll', { on: true, fps: 20 });
+    const c = new Desk({ signal, typing, view: stage.size }); c.stage = stage; c.home = null; c.hints = new Map(); c.plain = new Map(); c.marks = new Map(); c.sheet = null; c.native = true; stage.onFrame = (buf, at) => c.frame(buf, at); await stage.ask('roll', { on: true, fps: 20 });
     for (let i = 0; i < 40 && !c.last; i++) await pause(100); const s = await stage.ask('state'); c.blank = s.blank; return c;
   }
   get gone() { return !!this.stage.over; }
+  // The program itself is gone, while its desktop is still there.
+  async ended() { if (this.gone) return true; const s = await this.stage.ask('state').catch(() => null); return !s || (!s.windows && !s.running); }
   close() { return this.stage.close(); }
   // Some programs draw straight to the graphics card and leave nothing to film on a hidden desktop. Those need the stage
   // to be on the screen while they are filmed. The person says yes to that first.
   async front(on) { await this.stage.ask('front', { on }); this.isFront = on; await pause(600); }
 
-  async look() { const l = await this.stage.ask('look'); return { url: '', title: l.title || '', items: (l.items || []).map((x) => (x.role === 'option' || x.role === 'treeitem' || (x.role === 'text' && !x.key) ? { ...x, g: x.role } : x)), popup: l.popup ? { rect: l.popup, name: l.menu ? '' : (l.items || []).find((x) => x.role === 'window')?.name || '', kind: l.menu ? 'menu' : 'dialog' } : null, more: !!l.more, size: this.view }; }
+  // What Windows knows of the screen, and where that is little, what the picture shows on top of it.
+  async look() {
+    const l = await this.read(); if (l.popup?.kind === 'menu' && !this.drawn && l.items.every((x) => !x.ref || x.name)) return l; let more = null; try { more = this.last && await sight(this.last, l, this); } catch (e) { if (!this.blind) console.error('sight:', e.message); this.blind = true; }
+    this.marks = new Map(); this.drawn = !!more; if (!more) { this.sheet = null; this.seen = l.items; return l; }
+    let n = Math.max(0, ...l.items.map((x) => x.ref || 0)); for (const x of more) { x.ref = ++n; this.marks.set(x.ref, x); } l.items.push(...more); l.drawn = true; this.seen = l.items;
+    // A menu that the program draws inside its own window, found by what appeared after a click.
+    if (this.sheet && !l.popup) { const { rect, words } = this.sheet, has = l.items.filter((x) => x.rect && inside(x.rect, rect)), names = new Set(has.map((x) => x.name)); if (words.filter((w) => names.has(w)).length < words.length * 0.6) this.sheet = null; else { l.popup = { rect, name: '', kind: 'menu' }; l.items = has; } }
+    return l;
+  }
+  // What came up after a click, when it looks like a menu: several new words close together, on a part of the window.
+  async unfold(before) {
+    this.sheet = null; const c = await this.changed(), [W, H] = this.view; if (!c || c.w * c.h < W * H * 0.004 || c.w * c.h > W * H * 0.4) return; const rect = [c.x, c.y, c.w, c.h], l = await this.look(); if (l.popup) return;
+    const had = new Set(before.map((x) => `${x.name}|${x.rect?.[0] >> 3}|${x.rect?.[1] >> 3}`)), now = l.items.filter((x) => x.drawn && /[a-z]{2}/i.test(x.name) && !x.icon && inside(x.rect, rect)), fresh = now.filter((x) => !had.has(`${x.name}|${x.rect[0] >> 3}|${x.rect[1] >> 3}`)); if (fresh.length >= 3 && fresh.length > now.length * 0.6) this.sheet = { rect, words: fresh.map((x) => x.name) };
+  }
+  // Buttons without words say what they are when the pointer rests on them, in a tooltip or a hint line.
+  // It takes a moment for each, so a program with hundreds of them is given a fixed time.
+  async names(l, most = 40, time = 25e3) {
+    let n = 0, told = 0; const end = Date.now() + time; for (const x of l.items) {
+      if (n >= most || Date.now() > end || (n > 9 && !told) || this.over) break; if (!x.ref || !x.rect || (x.name && !x.icon) || x.disabled || this.hints.has(hintOf(l, x))) continue; n++; this.signal?.throwIfAborted();
+      const near = async () => wordsIn(await pixels(this.last)), was = new Set((await near()).map((w) => w.name)); await this.stage.ask('fresh'); await this.stage.ask('mouse', { type: 'move', x: Math.round(x.rect[0] + x.rect[2] / 2), y: Math.round(x.rect[1] + x.rect[3] / 2) }); let said = '';
+      for (let i = 0; i < 5 && !said; i++) { await pause(260); if (!(await this.stage.ask('state')).changed) continue; said = (await near()).filter((w) => !was.has(w.name) && /[a-z]{2}/i.test(w.name)).map((w) => w.name).join(' ').slice(0, 60); }
+      this.hints.set(hintOf(l, x), said); if (said) told++;
+    }
+    await this.stage.ask('mouse', { type: 'move', x: Math.round(this.mouse[0]), y: Math.round(this.mouse[1]) }).catch(() => {}); return n;
+  }
+  picture() { return this.last; }
+  async read() { const l = await this.stage.ask('look'); return { panes: l.panes, bars: l.bars, url: '', title: l.title || '', items: (l.items || []).map((x) => (x.role === 'option' || x.role === 'treeitem' || (x.role === 'text' && !x.key) ? { ...x, g: x.role } : x)), popup: l.popup ? { rect: l.popup, name: l.menu ? '' : (l.items || []).find((x) => x.role === 'window')?.name || '', kind: l.menu ? 'menu' : 'dialog' } : null, more: !!l.more, size: this.view }; }
   fresh() { return this.stage.ask('fresh').catch(() => {}); }
   async changed() { const { changed: c } = await this.stage.ask('state'); return !c || c[2] * c[3] > this.view[0] * this.view[1] * 0.6 ? null : { x: c[0], y: c[1], w: c[2], h: c[3] }; }
   async colors() { return this.last ? colorsOf(this.last) : { ground: null, accent: null }; }
   async arm(on) { this.hands = on; }
   stays() { return true; }
-  async go() { for (let i = 0; i < 4; i++) { if (!(await this.look()).popup) return; await this.stage.ask('key', { key: 'Escape' }); await pause(350); } }
+  async go() { for (let i = 0; i < 4; i++) { if (!(await this.look()).popup) return; await this.stage.ask('key', { key: 'Escape' }); await pause(350); if (i) this.sheet = null; } }
   async settle(most = 4000, still = 380) { const end = Date.now() + most; await pause(this.quick ? 80 : 140); while (Date.now() < end) { this.signal?.throwIfAborted(); if ((await this.stage.ask('state')).quiet > still) return true; await pause(70); } return false; }
   point(x, y) { return this.isFront || this.held ? this.stage.ask('mouse', { type: 'move', x: Math.round(x), y: Math.round(y) }) : null; }
 
   async perform(s, rec) {
-    const wait = (ms) => pause(this.quick ? ms / 5 : ms), ask = (op, a) => this.stage.ask(op, a), acts = /^(click|double|press|drag|choose)$/.test(s.do) || s.enter;
-    const spot = async () => { if (!s.ref) throw new Error('That item is no longer there. Look again.'); await ask('bring', { ref: s.ref }); await wait(120); const r = await ask('at', { ref: s.ref }); if (r.disabled && s.do === 'click') throw new Error(`"${r.name}" is disabled right now.`); rec.name = r.name; rec.rect = box(r, this.view); return r; };
-    const press = async (r, how = 'click') => { await this.move(r.x + Math.min(r.w / 2, r.w > 260 ? 120 : 1e4), r.y + Math.min(r.h / 2, 60)); await wait(90); rec.click = Date.now(); await ask('act', { do: how, ref: s.ref }); };
-    if (s.do === 'click' || s.do === 'double') await press(await spot(), s.do);
+    const wait = (ms) => pause(this.quick ? ms / 5 : ms), ask = (op, a) => this.stage.ask(op, a), acts = /^(click|double|right|press|drag|choose)$/.test(s.do) || s.enter;
+    const mark = this.marks?.get(s.ref) || (!s.ref && s.x > 0 && s.y > 0 && s.x < this.view[0] && s.y < this.view[1] ? { name: '', rect: [s.x - 14, s.y - 14, 28, 28], point: true } : null), before = this.drawn ? this.seen || [] : null;
+    const touch = async (down, up, n = 1) => { const x = Math.round(this.mouse[0]), y = Math.round(this.mouse[1]); await ask('mouse', { type: 'move', x, y }); for (let i = 0; i < n; i++) { await ask('mouse', { type: down, x, y }); await pause(50); await ask('mouse', { type: up, x, y }); if (i + 1 < n) await pause(60); } };
+    const spot = async () => { if (mark) { const [x, y, w, h] = mark.rect, r = { x, y, w, h, name: mark.name }; rec.name = r.name; rec.rect = box(r, this.view); return r; } if (!s.ref) throw new Error('That item is no longer there. Look again.'); await ask('bring', { ref: s.ref }); await wait(120); const r = await ask('at', { ref: s.ref }); if (r.disabled && s.do === 'click') throw new Error(`"${r.name}" is disabled right now.`); rec.name = r.name; rec.rect = box(r, this.view); return r; };
+    const press = async (r, how = 'click') => { await this.move(r.x + Math.min(r.w / 2, r.w > 260 ? 120 : 1e4), r.y + Math.min(r.h / 2, 60)); await wait(90); rec.click = Date.now(); if (mark) await touch('down', 'up', how === 'double' ? 2 : 1); else await ask('act', { do: how, ref: s.ref }); };
+    if (s.do === 'right') { const r = await spot(); await this.move(r.x + r.w / 2, r.y + r.h / 2); await wait(90); rec.click = Date.now(); await touch('rdown', 'rup'); }
+    else if (s.do === 'click' || s.do === 'double') await press(await spot(), s.do);
     else if (s.do === 'hover' || s.do === 'show') { const r = await spot(); if (s.do === 'show') rec.show = true; else await this.move(r.x + r.w / 2, r.y + r.h / 2); await wait(450); }
     else if (s.do === 'type') {
       const r = await spot(), text = String(s.text ?? '').slice(0, 600), each = Math.min(58, 2600 / Math.max(1, text.length)) * this.typing, hush = r.password || SECRET.test(text); rec.typed = hush ? '' : text; rec.keys = [];
-      await press(r, 'focus'); await ask('act', { do: 'empty', ref: s.ref }); let whole = true;
+      await press(r, 'focus'); let whole = !mark; if (mark) { await pause(150); await ask('key', { key: 'Control+A' }); } else await ask('act', { do: 'empty', ref: s.ref });
       for (let i = 0; i < text.length; i++) { const ch = text[i], t = Date.now(); rec.keys.push([t, hush ? '•' : ch]); if (whole) whole = (await ask('act', { do: 'value', ref: s.ref, text: text.slice(0, i + 1) })).took; if (!whole) await ask('text', { text: ch }); await pause(Math.max(4, each * (0.6 + Math.random() * 0.8) - (Date.now() - t))); }
       if (s.enter) { await pause(260); rec.keys.push([Date.now(), 'Enter', 1]); await ask('key', { key: 'Enter' }); }
     } else if (s.do === 'press') { await wait(150); const key = String(s.key || 'Enter'); rec.keys = [[Date.now(), key, 1]]; await ask('key', { key }); }
     else if (s.do === 'choose') { const r = await spot(); await this.move(r.x + r.w / 2, r.y + r.h / 2); rec.click = Date.now(); await ask('act', { do: 'choose', ref: s.ref, text: s.text }); }
-    else if (s.do === 'scroll') { if (s.ref) { const r = await spot(); await this.move(r.x + r.w / 2, r.y + Math.min(r.h / 2, this.view[1] / 2)); await ask('act', { do: 'scroll', ref: s.ref, by: Math.max(-2400, Math.min(2400, +s.by || 400)) }); } else for (let n = Math.round(Math.abs(+s.by || 400) / 100); n > 0; n--) { await ask('mouse', { type: 'wheel', x: Math.round(this.mouse[0]), y: Math.round(this.mouse[1]), dy: Math.sign(+s.by || 1) * 120 }); await pause(60); } }
-    else if (s.do === 'drag') { const r = await spot(), to = await ask('at', { ref: s.to }); await this.move(r.x + r.w / 2, r.y + r.h / 2); rec.click = Date.now(); this.held = true; const at = (type) => ask('mouse', { type, x: Math.round(this.mouse[0]), y: Math.round(this.mouse[1]) }); await at('down'); await pause(150); await this.move(to.x + to.w / 2, to.y + Math.min(to.h / 2, 80)); await pause(200); await at('up'); this.held = false; }
+    else if (s.do === 'scroll') { if (s.ref) { const r = await spot(); await this.move(r.x + r.w / 2, r.y + Math.min(r.h / 2, this.view[1] / 2)); if (!mark) await ask('act', { do: 'scroll', ref: s.ref, by: Math.max(-2400, Math.min(2400, +s.by || 400)) }); } if (!s.ref || mark) for (let n = Math.round(Math.abs(+s.by || 400) / 100); n > 0; n--) { await ask('mouse', { type: 'wheel', x: Math.round(this.mouse[0]), y: Math.round(this.mouse[1]), dy: Math.sign(+s.by || 1) * 120 }); await pause(60); } }
+    else if (s.do === 'drag') { const r = await spot(), aim = this.marks?.get(s.to), to = aim ? { x: aim.rect[0], y: aim.rect[1], w: aim.rect[2], h: aim.rect[3] } : s.tox > 0 ? { x: s.tox, y: s.toy, w: 0, h: 0 } : await ask('at', { ref: s.to }); await this.move(r.x + r.w / 2, r.y + r.h / 2); rec.click = Date.now(); this.held = true; const at = (type) => ask('mouse', { type, x: Math.round(this.mouse[0]), y: Math.round(this.mouse[1]) }); await at('down'); await pause(150); await this.move(to.x + to.w / 2, to.y + Math.min(to.h / 2, 80)); await pause(200); await at('up'); this.held = false; }
     else if (s.do === 'open') throw new Error('A program has no addresses. Use what is on the screen.');
     else if (s.do === 'wait') { const end = Date.now() + Math.min(90, +s.seconds || 8) * 1000; while (Date.now() < end) { this.signal?.throwIfAborted(); if (s.for && (await this.look()).items.some((x) => x.name.toLowerCase().includes(String(s.for).toLowerCase()))) break; await pause(350); } }
     else throw new Error(`There is no action called "${s.do}".`);
     rec.t1 = Date.now();
     // A program may take a moment before anything of what was asked for shows, longer than it then stands still.
-    if (acts) for (const end = Date.now() + (this.quick ? 1500 : 2200); Date.now() < end; await pause(90)) if ((await ask('state')).changed) break;
+    const stirs = async (ms) => { for (const end = Date.now() + ms; Date.now() < end; await pause(90)) if ((await ask('state')).changed) return true; return false; };
+    // Some programs say yes to being asked and then do nothing. Those get the click itself, where the button is.
+    if (acts && !(await stirs(this.quick ? 1500 : 2200)) && s.do === 'click' && !mark && rec.rect?.[2] > 2 && rec.rect[3] > 2) { this.mouse = [rec.rect[0] + rec.rect[2] / 2, rec.rect[1] + rec.rect[3] / 2]; await touch('down', 'up'); await stirs(1200); }
     rec.calm = await this.settle(this.quick ? 2600 : s.do === 'wait' ? 1500 : 5000, this.quick ? 300 : acts ? 700 : 380); await wait(180);
+    if (before && /^(click|double|right)$/.test(s.do)) await this.unfold(before); else if (this.sheet && s.do === 'press') { if ((await this.look()).popup && s.key === 'Escape') this.sheet = null; }
   }
 
   // What the person does in the studio's window is done on the stage. Nothing of it is written down.

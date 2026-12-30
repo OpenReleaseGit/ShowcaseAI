@@ -46,11 +46,13 @@ Give it a GitHub repo, a project folder, a .zip, a web address or an **.exe**. Y
 
 <img src="docs/promo/setup.webp" alt="The map of an app: each screen is a picture, joined by lines to the screens it leads to." width="100%">
 
-**Add an app once.** ShowcaseAI starts it and indexes it: every screen, button and pop-up, what each is for and where it leads. It writes down what deletes, sends, pays or signs out, and never presses it.
+**Add an app once.** ShowcaseAI starts it and takes a quick look around: the main pages, the buttons on them and where they lead. It writes down what deletes, sends, pays or signs out, and never presses it.
 
-**Make as many videos of it as you like.** The app stays in your library with its index and its recipes, such as how to create a task. Scenes are planned on that, so nothing is clicked to see what happens.
+**Make as many videos of it as you like.** The app stays in your library with its index and its recipes, such as how to create a task. A new video starts from that and does not explore again. The AI looks at the screen, plans a few steps ahead and does the task, with the index as its map.
 
-**The app changes, and the index follows.** The next video checks the known screens and explores only what is new or different.
+**Every video makes the next one easier.** What it comes across and finds out goes into a written site map of the app. When the app has changed, "Check for changes" visits the known screens and explores only what is new or different.
+
+**Say what you want in as much detail as you like.** Write the story, line up steps, pick pages from the index, and add your own pictures and text files.
 
 <br>
 
@@ -98,7 +100,13 @@ The app is free. You pay only for the AI you use, through your ChatGPT plan or y
 <details>
 <summary><b>Which apps can it film?</b></summary>
 <br>
-Web apps, sites and dashboards, and Windows programs: Electron and WebView2 apps, and most classic ones that Windows' own accessibility tools can read. A program has to run without administrator rights. Installers and Microsoft Store apps can't be filmed; point to the installed program instead. Some programs draw straight to the graphics card, such as games, and show nothing on a hidden desktop. ShowcaseAI then asks if it may use your screen while it records.
+Web apps, sites and dashboards, and Windows programs: Electron and WebView2 apps, classic ones, and programs that draw their own interface, such as music studios. Those are read by their picture, on your computer. When ShowcaseAI runs out of things to try, it asks the AI. A program has to run without administrator rights. Installers and Microsoft Store apps can't be filmed; point to the installed program instead. Some programs draw straight to the graphics card, such as games, and show nothing on a hidden desktop. ShowcaseAI then asks if it may use your screen while it records. If nothing in a program reacts, it stops and says so instead of making a video.
+</details>
+
+<details>
+<summary><b>What if a repo needs things I don't have?</b></summary>
+<br>
+It gets them. Missing packages are installed, and Python, .NET, Go, Java, pnpm, yarn and bun are fetched into ShowcaseAI's own folder when a project uses them; nothing is changed on your computer. When an app doesn't start, ShowcaseAI reads the error, fixes it and tries again, with the AI's help where needed. Docker and database servers are the exception.
 </details>
 
 <details>

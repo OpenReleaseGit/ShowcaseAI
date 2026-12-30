@@ -95,7 +95,7 @@ export const DEFAULTS = {
   // About the app
   context: '', audience: '', must: '', signin: '', docs: '',
   // The video
-  intent: 'full', story: '', outline: [], style: 'professional',
+  intent: 'full', story: '', outline: [], files: [], style: 'professional',
   // Where it goes
   preset: 'youtube', aspect: '16:9', size: 1080, fps: 60, length: 60,
   // Camera
@@ -120,18 +120,22 @@ export const sticky = (b) => Object.fromEntries(STICKY.filter((k) => b[k] !== un
 // Choices that only count while filming: changing them later means filming again.
 export const SHOOT_KEYS = ['viewport', 'typing', 'aspect'];
 
-const HEX = /^#[0-9a-f]{6}$/i, FILE = /^[0-9a-f]{12}\.(jpg|png|webp)$/;
-export const OUTLINE_MOST = 12;
-// The rough outline: what to show, in order. Each step is a sentence and, if the person gave one, a picture.
+const HEX = /^#[0-9a-f]{6}$/i, FILE = /^[0-9a-f]{12}\.(jpg|png|webp)$/, GIVEN = /^[0-9a-f]{12}\.(jpg|png|webp|txt)$/;
+export const OUTLINE_MOST = 20, FILES_MOST = 10;
+// The steps of the instructions: what to show, in order. Each is a sentence and, if the person gave one, a page of the app's
+// index and a picture.
 export function cleanOutline(list) {
   if (!Array.isArray(list)) return [];
-  return list.slice(0, 200).map((s) => ({ text: String(s?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 400), ...(FILE.test(s?.image || '') ? { image: s.image } : {}) })).filter((s) => s.text || s.image).slice(0, OUTLINE_MOST);
+  return list.slice(0, 200).map((s) => ({ text: String(s?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 800), ...(/^S\d{1,5}$/.test(s?.page?.id || '') ? { page: { id: s.page.id, name: String(s.page.name || '').slice(0, 60) } } : {}), ...(FILE.test(s?.image || '') ? { image: s.image } : {}) })).filter((s) => s.text || s.image || s.page).slice(0, OUTLINE_MOST);
 }
+// What the person uploaded with the instructions: pictures, and notes as plain text.
+export const cleanFiles = (list) => (Array.isArray(list) ? list : []).filter((f) => GIVEN.test(f?.file || '')).slice(0, FILES_MOST).map((f) => ({ file: f.file, name: String(f.name || 'File').replace(/[\r\n]+/g, ' ').slice(0, 80) }));
 
 export function cleanBrief(b = {}) {
-  const text = (v, n) => String(v ?? '').slice(0, n), out = { ...DEFAULTS, outline: [] }, pick = (k, from) => { if (Object.hasOwn(from, b[k])) out[k] = b[k]; };
-  for (const [k, n] of [['context', 8000], ['audience', 400], ['must', 2000], ['signin', 1000], ['story', 4000], ['docs', 1200]]) if (b[k] != null) out[k] = text(b[k], n);
+  const text = (v, n) => String(v ?? '').slice(0, n), out = { ...DEFAULTS, outline: [], files: [] }, pick = (k, from) => { if (Object.hasOwn(from, b[k])) out[k] = b[k]; };
+  for (const [k, n] of [['context', 8000], ['audience', 400], ['must', 2000], ['signin', 1000], ['story', 12000], ['docs', 1200]]) if (b[k] != null) out[k] = text(b[k], n);
   if (b.outline != null) out.outline = cleanOutline(b.outline);
+  if (b.files != null) out.files = cleanFiles(b.files);
   pick('style', STYLES); pick('intent', INTENTS); pick('preset', PRESETS); pick('aspect', ASPECTS); pick('viewport', VIEWPORTS);
   pick('transition', TRANSITIONS); pick('capStyle', CAPTION_STYLES); pick('capPos', CAPTION_SPOTS); pick('capSize', SCALES); pick('cursorSize', SCALES);
   pick('bg', BACKDROPS); pick('frame', FRAMES); pick('cursor', CURSORS); pick('clickStyle', CLICK_STYLES); pick('typing', TYPING);
@@ -150,6 +154,14 @@ export const scenesFor = (sec) => (sec <= 20 ? 2 : sec <= 35 ? 3 : sec <= 75 ? 4
 export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style === 'launch' ? 1.3 : style === 'tutorial' ? 2.1 : 2.3));
 
 // The road from an address to a film, in the words the app shows.
+// Who does what. Every job can have an AI of its own; left alone, each gets the best one that is connected.
+export const JOBS = [
+  ['setup', 'Engineer', 'Reads the code, installs what is missing and gets the app running'],
+  ['map', 'Guide', 'Labels the pages of the index and keeps the written site map up to date'],
+  ['direct', 'Director', 'Learns how the app is used and writes the storyboard'],
+  ['drive', 'Driver', 'Looks at the screen, plans a few steps ahead and uses the app'],
+  ['write', 'Writer', 'Writes the narration and checks it against the footage'],
+];
 export const STAGES = [
   ['read', 'Read'], ['start', 'Start'], ['explore', 'Explore'], ['plan', 'Plan'], ['shoot', 'Record'], ['write', 'Write'], ['voice', 'Voice'], ['check', 'Check'], ['render', 'Render'],
 ];

@@ -21,7 +21,7 @@ namespace Showcase
         static bool Ask(Action f) { Exception bad = null; var t = Task.Run(() => { try { f(); } catch (Exception e) { bad = e; } }); if (t.Wait(1200) && bad != null) { if (bad is ElementNotEnabledException) throw new Exception("That item is disabled right now."); return false; } return true; }
         static T Way<T>(AutomationElement e, AutomationPattern p) where T : BasePattern => Eyes.Within(1500, () => e.TryGetCurrentPattern(p, out object o) ? (T)o : null, null);
 
-        public Bag Bring(int n) { var e = eyes.Of(n); var s = Way<ScrollItemPattern>(e, ScrollItemPattern.Pattern); if (s != null) Ask(() => s.ScrollIntoView()); return new Bag(); }
+        public Bag Bring(int n) { if (eyes.Picks.ContainsKey(n)) return new Bag(); var e = eyes.Of(n); var s = Way<ScrollItemPattern>(e, ScrollItemPattern.Pattern); if (s != null) Ask(() => s.ScrollIntoView()); return new Bag(); }
 
         // The classic text box is a window of its own. Letters are sent to it the way a keyboard would.
         IntPtr box = IntPtr.Zero; int boxOf = -1; AutomationElement boxed;
@@ -32,7 +32,14 @@ namespace Showcase
         }
         public Bag Act(Bag q)
         {
-            int num = Program.Num(q, "ref", 0); var e = eyes.Of(num); string what = Program.Str(q, "do"), text = Program.Str(q, "text");
+            int num = Program.Num(q, "ref", 0);
+            if (eyes.Picks.TryGetValue(num, out var pick))
+            {
+                // An open menu looks for the real pointer, which is elsewhere. It is told which entry is meant, and Enter takes it.
+                if (film.Front) { Press(pick.R.X + pick.R.Width / 2, pick.R.Y + pick.R.Height / 2); return new Bag(); }
+                Win.SendMessageTimeoutW(pick.H, 0x1E5, (IntPtr)pick.At, IntPtr.Zero, 2, 800, out _); Thread.Sleep(160); if (Program.Str(q, "do") != "hover") Key("Enter"); return new Bag();
+            }
+            var e = eyes.Of(num); string what = Program.Str(q, "do"), text = Program.Str(q, "text");
             if (!film.Front && (what == "value" || what == "empty"))
             {
                 var h = BoxOf(e, num);
@@ -68,7 +75,10 @@ namespace Showcase
             // The classic kinds of window take a mouse's messages at their word, and unlike a request to "invoke", a message
             // never keeps the app busy answering while the dialog it opened is waiting for the next click.
             string kind = x < 0 ? "" : Win.ClassOf(Under(x, y, out _)); bool forms = kind.StartsWith("WindowsForms10"), off = Eyes.Within(800, () => e.Current.IsOffscreen, true);
-            if (x >= 0 && !off && (forms && c == ControlType.MenuItem || (forms || kind == "Button") && (c == ControlType.Button || c == ControlType.CheckBox || c == ControlType.RadioButton || c == ControlType.Hyperlink))) { Post(x, y, 0x200, 0); Thread.Sleep(30); Post(x, y, 0x201, 1); Thread.Sleep(50); Post(x, y, 0x202, 0); return; }
+            if (x >= 0 && !off && (forms && c == ControlType.MenuItem || (forms || kind == "Button") && (c == ControlType.Button || c == ControlType.CheckBox || c == ControlType.RadioButton || c == ControlType.Hyperlink))) { Tapped(x, y); return; }
+            // Programs made with Qt or Delphi do as their mouse says too, and asking them would hold them up in the same way.
+            if (x >= 0 && !off && (kind.StartsWith("Qt") || kind.Length > 2 && kind[0] == 'T' && char.IsUpper(kind[1]) && char.IsLower(kind[2]))) { Tapped(x, y); return; }
+            if (x >= 0 && !off && c == ControlType.MenuItem && Unfold(x, y)) return;
             var ex = Way<ExpandCollapsePattern>(e, ExpandCollapsePattern.Pattern); var state = ex == null ? ExpandCollapseState.LeafNode : Eyes.Within(800, () => ex.Current.ExpandCollapseState, ExpandCollapseState.LeafNode);
             if (ex != null && state != ExpandCollapseState.LeafNode && (c == ControlType.MenuItem || c == ControlType.ComboBox || c == ControlType.SplitButton)) { if (Ask(() => { if (state == ExpandCollapseState.Expanded) ex.Collapse(); else ex.Expand(); })) return; }
             var t = Way<TogglePattern>(e, TogglePattern.Pattern); if (t != null && (c == ControlType.CheckBox || c == ControlType.Button) && Ask(() => t.Toggle())) return;
@@ -76,6 +86,15 @@ namespace Showcase
             var i = Way<InvokePattern>(e, InvokePattern.Pattern); if (i != null && Ask(() => i.Invoke())) return;
             if (x < 0) throw new Exception("That item has no place on the screen."); Post(x, y, 0x200, 0); Post(x, y, 0x201, 1); Thread.Sleep(50); Post(x, y, 0x202, 0);
         }
+        // The classic menu bar belongs to Windows, which opens it for the keyboard without asking where the pointer is.
+        bool Unfold(int x, int y)
+        {
+            var top = film.Windows().AsEnumerable().Reverse().FirstOrDefault(w => !w.Menu && Win.GetMenu(w.H) != IntPtr.Zero && x >= w.R.L && x < w.R.R && y >= w.R.T && y < w.R.B); if (top == null) return false;
+            IntPtr menu = Win.GetMenu(top.H); int n = Win.GetMenuItemCount(menu), at = -1; for (int i = 0; i < n; i++) if (Win.GetMenuItemRect(top.H, menu, (uint)i, out var r) && x >= r.L && x < r.R && y >= r.T && y < r.B) { at = i; break; } if (at < 0) return false;
+            if (film.Windows().Any(w => w.Menu)) { Key("Escape"); Key("Escape"); Thread.Sleep(120); }
+            Win.PostMessageW(top.H, 0x112, (IntPtr)0xF100, IntPtr.Zero); Thread.Sleep(150); for (int i = 0; i < at; i++) { Key("ArrowRight"); Thread.Sleep(20); } Thread.Sleep(60); Key("Enter"); return true;
+        }
+        void Tapped(int x, int y) { Post(x, y, 0x200, 0); Thread.Sleep(30); Post(x, y, 0x201, 1); Thread.Sleep(50); Post(x, y, 0x202, 0); }
         void Focus(AutomationElement e, int x, int y)
         {
             if (film.Front && x >= 0) { Press(x, y); return; }
@@ -99,17 +118,17 @@ namespace Showcase
         static IntPtr Pack(int x, int y) => (IntPtr)((y << 16) | (x & 0xFFFF));
         void Post(int x, int y, uint m, int w)
         {
-            POINT p; IntPtr h; if (held != IntPtr.Zero && m != 0x201) { h = held; p = new POINT { X = x, Y = y }; Win.ScreenToClient(h, ref p); } else h = Under(x, y, out p); if (h == IntPtr.Zero) return;
-            if (m == 0x201 || m == 0x203) { held = h; Eyes.Within(400, () => Win.SetForegroundWindow(h), false); } if (m == 0x202) held = IntPtr.Zero; Win.PostMessageW(h, m, (IntPtr)w, Pack(p.X, p.Y));
+            POINT p; IntPtr h; if (held != IntPtr.Zero && m != 0x201 && m != 0x204) { h = held; p = new POINT { X = x, Y = y }; Win.ScreenToClient(h, ref p); } else h = Under(x, y, out p); if (h == IntPtr.Zero) return;
+            if (m == 0x201 || m == 0x203 || m == 0x204) { held = h; Eyes.Within(400, () => Win.SetForegroundWindow(h), false); } if (m == 0x202 || m == 0x205) held = IntPtr.Zero; Win.PostMessageW(h, m, (IntPtr)w, Pack(p.X, p.Y));
         }
         void Wheel(int x, int y, double by) { for (int left = (int)Math.Round(-by / 100.0 * 120), n = 0; Math.Abs(left) >= 40 && n < 40; n++) { int d = Math.Max(-120, Math.Min(120, left)); left -= d; Mouse("wheel", x, y, -d); Thread.Sleep(45); } }
         void Real(int x, int y, int flags, int data = 0) { var i = new INPUT { type = 0, mouse = new MOUSEINPUT { dx = (int)((x * 65535L + film.ScreenW / 2) / Math.Max(1, film.ScreenW - 1)), dy = (int)((y * 65535L + film.ScreenH / 2) / Math.Max(1, film.ScreenH - 1)), flags = flags | 0x8001, data = data } }; Win.SendInput(1, new[] { i }, Marshal.SizeOf(typeof(INPUT))); }
         void Press(int x, int y) { Real(x, y, 0); Thread.Sleep(20); Real(x, y, 2); Thread.Sleep(50); Real(x, y, 4); }
         public Bag Mouse(string type, int x, int y, int dy)
         {
-            if (film.Front) Real(x, y, type == "down" ? 2 : type == "up" ? 4 : type == "wheel" ? 0x800 : 0, type == "wheel" ? -dy : 0);
+            if (film.Front) Real(x, y, type == "down" ? 2 : type == "up" ? 4 : type == "rdown" ? 8 : type == "rup" ? 16 : type == "wheel" ? 0x800 : 0, type == "wheel" ? -dy : 0);
             else if (type == "wheel") { var h = Under(x, y, out _); if (h != IntPtr.Zero) Win.PostMessageW(h, 0x20A, (IntPtr)(-dy << 16), Pack(x, y)); }
-            else Post(x, y, type == "down" ? 0x201u : type == "up" ? 0x202u : 0x200u, type == "down" || (type == "move" && held != IntPtr.Zero) ? 1 : 0);
+            else Post(x, y, type == "down" ? 0x201u : type == "up" ? 0x202u : type == "rdown" ? 0x204u : type == "rup" ? 0x205u : 0x200u, type == "rdown" ? 2 : type == "down" || (type == "move" && held != IntPtr.Zero) ? 1 : 0);
             return new Bag();
         }
         IntPtr Focused(out int tid)

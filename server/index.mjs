@@ -5,13 +5,13 @@ import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { cleanBrief, sticky } from '../shared/options.js';
+import { JOBS, cleanBrief, sticky } from '../shared/options.js';
 import * as chatgpt from './ai/chatgpt.mjs';
-import { connections } from './ai/llm.mjs';
+import { connections, crew } from './ai/llm.mjs';
 import * as openrouter from './ai/openrouter.mjs';
 import { reveal, visit } from './browse.mjs';
 import { cleanRun } from './director.mjs';
-import { IMAGE_MOST, INBOX, adopt, assetsOf, keepImage, keepZip, pickFolder, pickProgram } from './files.mjs';
+import { IMAGE_MOST, INBOX, adopt, assetsOf, keepFile, keepImage, keepZip, pickFolder, pickProgram } from './files.mjs';
 import * as library from './library.mjs';
 import { announce, receive } from './render.mjs';
 import { parse } from './source.mjs';
@@ -59,8 +59,8 @@ on('POST', '/api/projects/:id/enough', ({ p }) => { studio.enough(p.id); });
 on('POST', '/api/projects', ({ b }) => { const p = Projects.create({ source: parse(b.source), brief: b.brief }); adopt(p.id, p.brief); if (b.name) p.name = String(b.name).slice(0, 60); if (b.draft) p.state = 'draft'; Projects.save(p); if (!b.draft) { Settings.set('last', sticky(p.brief)); if (!studio.busy()) studio.go(p.id, 'read'); } return full(p); });
 // Files the person hands over: a picture for a step of the outline or for the backdrop, the app as a zip, or a folder
 // they point to in the computer's own dialog.
-on('POST', '/api/assets', async ({ req }) => ({ file: keepImage(await blob(req, IMAGE_MOST)) }), true);
-on('POST', '/api/projects/:id/assets', async ({ p, req }) => { Projects.get(p.id); return { file: keepImage(await blob(req, IMAGE_MOST), assetsOf(p.id)) }; }, true);
+on('POST', '/api/assets', async ({ req, u }) => (u.searchParams.has('name') ? keepFile(await blob(req, IMAGE_MOST), u.searchParams.get('name')) : { file: keepImage(await blob(req, IMAGE_MOST)) }), true);
+on('POST', '/api/projects/:id/assets', async ({ p, req, u }) => { Projects.get(p.id); const b = await blob(req, IMAGE_MOST); return u.searchParams.has('name') ? keepFile(b, u.searchParams.get('name'), assetsOf(p.id)) : { file: keepImage(b, assetsOf(p.id)) }; }, true);
 on('POST', '/api/upload', async ({ req, u }) => { const r = await keepZip(req, u.searchParams.get('name') || ''); return { ...parse(r.path), name: r.name, path: r.path }; }, true);
 on('POST', '/api/folder', async () => { const path = await pickFolder(); if (path == null) throw oops('This computer has no folder dialog to offer. Type or paste the path of the folder instead.', 501); return { path }; });
 // The programs in the Start menu, and the computer's own dialog for one that isn't there.
@@ -76,7 +76,7 @@ on('POST', '/api/projects/:id/go', async ({ p, b }) => {
   if (b.ready) await studio.ready(p.id);
   if (b.run) x.app.run = cleanRun(b.run);
   if (Array.isArray(b.scenes)) studio.board(p.id, b.scenes);
-  if (b.front) x.front = true; if (x.state === 'draft' && x.kind !== 'app') Settings.set('last', sticky(x.brief)); if (b.remap) x.brief.remap = true;
+  if (b.front) x.front = true; if (x.state === 'draft' && x.kind !== 'app') Settings.set('last', sticky(x.brief)); if (b.remap) x.brief.remap = true; if (b.deep) x.brief.deep = true;
   return full(studio.go(p.id, b.from));
 });
 on('POST', '/api/projects/:id/stop', async ({ p }) => { await studio.stop(p.id); return full(Projects.get(p.id)); });
@@ -92,6 +92,7 @@ on('PUT', '/api/projects/:id/line', ({ p, b }) => {
 on('PUT', '/api/projects/:id/scene/:scene', ({ p, b }) => { const x = Projects.get(p.id), s = x.scenes.find((k) => k.id === p.scene); if (!s) throw oops('No such scene', 404); if (b.off && x.scenes.filter((k) => !k.off).length < 2) throw oops('A film needs at least one scene.'); s.off = !!b.off; return full(Projects.save(x)); });
 on('PUT', '/api/projects/:id/scenes', ({ p, b }) => full(studio.board(p.id, b.scenes)));
 on('PUT', '/api/projects/:id/scene/:scene/step', ({ p, b }) => full(studio.trim(p.id, p.scene, +b.n, b.keep)));
+on('GET', '/api/projects/:id/sitemap', ({ p }) => ({ text: studio.sitemap(Projects.get(p.id)) }));
 on('GET', '/api/projects/:id/atlas', ({ p }) => studio.atlasOf(Projects.get(p.id)) || { screens: [], edges: [], dead: [], lessons: [] });
 on('POST', '/api/projects/:id/scene/:scene/again', ({ p, b }) => full(studio.reshoot(p.id, p.scene, b.note, !!b.ready)));
 on('POST', '/api/projects/:id/voice', ({ p }) => full(studio.revoice(p.id)));
@@ -104,7 +105,13 @@ on('POST', '/api/openrouter', async ({ b }) => { if (b.key) await openrouter.use
 on('POST', '/api/openrouter/cancel', () => openrouter.cancel());
 on('DELETE', '/api/openrouter', () => { Secrets.set('openrouter', ''); return account(); });
 on('GET', '/api/models', async () => { const c = await connections(); return { chatgpt: c.chatgpt.on ? (await chatgpt.models()).map((m) => ({ id: m.slug, name: m.displayName })) : [], openrouter: c.openrouter.on ? (await openrouter.models()).map(({ id, name }) => ({ id, name })) : [] }; });
-on('PUT', '/api/brain', async ({ b }) => { Settings.set('brain', ['chatgpt', 'openrouter'].includes(b.provider) ? { provider: b.provider, ...(b.model ? { model: String(b.model) } : {}) } : null); return account(); });
+on('GET', '/api/crew', () => crew());
+// One choice for everything, or with job, the AI for one of the jobs.
+on('PUT', '/api/brain', async ({ b }) => {
+  const was = Settings.get('brain', {}) || {}, one = ['chatgpt', 'openrouter'].includes(b.provider) ? { provider: b.provider, ...(b.model ? { model: String(b.model) } : {}) } : null;
+  if (b.job) { if (!JOBS.some(([id]) => id === b.job)) throw Object.assign(new Error('There is no such job.'), { status: 400 }); const jobs = { ...was.jobs }; if (one) jobs[b.job] = one; else delete jobs[b.job]; Settings.set('brain', { ...was, jobs }); } else Settings.set('brain', { ...one, ...(was.jobs ? { jobs: was.jobs } : {}) });
+  return account();
+});
 on('POST', '/api/update', ({ b }) => update.update(!!b.force));
 on('POST', '/api/update/check', () => (update.status().state === 'idle' ? update.check() : update.status()));
 on('POST', '/api/update/look', () => update.look());

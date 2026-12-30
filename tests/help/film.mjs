@@ -6,11 +6,13 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { brain } from './brain.mjs';
 
+// A connection that was kept open can close just as it is used again. A question can simply be asked twice.
+const patient = (...a) => fetch(...a).catch(() => fetch(...a));
 export async function studio(script, { voice, home = mkdtempSync(join(tmpdir(), 'showcase-t-')), env = {}, log = () => {} } = {}) {
   const b = await brain(script, { voice }), port = 20000 + Math.floor(Math.random() * 20000);
   const p = spawn(process.execPath, [fileURLToPath(new URL('../../server/index.mjs', import.meta.url))], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, SHOWCASE_HOME: join(home, 'docs'), SHOWCASE_STATE: join(home, 'state'), SHOWCASE_OPENROUTER: b.url, SHOWCASE_TOKEN: 'test', SHOWCASE_NO_OPEN: '1', PORT: String(port), ...env } });
   await new Promise((ok, no) => { p.stdout.on('data', (d) => /SHOWCASE_URL/.test(d) && ok()); p.on('exit', () => no(new Error('the server stopped'))); });
-  const base = `http://127.0.0.1:${port}`, call = async (path, method = 'GET', body) => { const r = await fetch(base + path, { method, headers: { 'x-showcase': 'test' }, ...(body ? { body: JSON.stringify(body) } : {}) }), j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error), { status: r.status }); return j; };
+  const base = `http://127.0.0.1:${port}`, call = async (path, method = 'GET', body) => { const r = await (path.startsWith('/api/projects/') && method === 'GET' ? patient : fetch)(base + path, { method, headers: { 'x-showcase': 'test' }, ...(body ? { body: JSON.stringify(body) } : {}) }), j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error), { status: r.status }); return j; };
   await call('/api/openrouter', 'POST', { key: 'test-key' });
   const until = async (id, states = ['done', 'failed', 'ask', 'stopped']) => { let n = 0; for (;;) { const x = await call(`/api/projects/${id}`); for (const l of x.log.slice(n)) log(`${new Date(l.at).toISOString().slice(14, 19)} ${l.text}`); n = x.log.length; if (states.includes(x.state)) return x; await new Promise((r) => setTimeout(r, 500)); } };
   return { base, home, call, until, brain: b, close: async () => { p.kill('SIGTERM'); await new Promise((r) => p.once('exit', r)); b.close(); } };

@@ -48,6 +48,17 @@ namespace Showcase
         }
         public void Close() { open = false; if (Front) ToFront(false); hand.Join(800); }
 
+        // A link in the app can open a browser or a folder window here. That is not the app: it is closed and never looked at.
+        public readonly HashSet<string> Own = new HashSet<string>(StringComparer.OrdinalIgnoreCase); readonly Dictionary<int, bool> strange = new Dictionary<int, bool>(); readonly HashSet<IntPtr> shut = new HashSet<IntPtr>();
+        static readonly HashSet<string> Others = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "msedge", "chrome", "firefox", "iexplore", "brave", "opera", "vivaldi", "arc", "explorer", "SystemSettings", "ApplicationFrameHost", "OpenWith" };
+        bool Stranger(IntPtr h)
+        {
+            Win.GetWindowThreadProcessId(h, out int pid); lock (strange)
+            {
+                if (!strange.TryGetValue(pid, out bool odd)) { string n = ""; try { using var p = System.Diagnostics.Process.GetProcessById(pid); n = p.ProcessName; } catch { } strange[pid] = odd = Others.Contains(n) && !Own.Contains(n); }
+                if (odd && Win.ClassOf(h) != "#32768" && shut.Add(h)) Win.PostMessageW(h, 0x10, IntPtr.Zero, IntPtr.Zero); return odd;
+            }
+        }
         // Everything on this desktop that can be seen, the lowest first.
         public List<Shown> Windows()
         {
@@ -59,6 +70,7 @@ namespace Showcase
                 if (Win.DwmGetInt(h, 14, out int cloak, 4) == 0 && (cloak & 1) != 0) return true; // the app hides it itself
                 var r = Win.Seen(h); if (r.W < 3 || r.H < 3) return true;
                 if ((Win.ExStyle(h) & 0x80000) != 0 && Win.GetLayeredWindowAttributes(h, out int ck, out byte alpha, out int f) && (f & 2) != 0 && alpha < 20) return true;
+                if (Stranger(h)) return true;
                 all.Add(new Shown { H = h, R = r, Class = c, Menu = IsMenu(h, c), Owner = Win.GetWindow(h, 4) }); return true;
             }, IntPtr.Zero);
             all.Reverse(); return all;

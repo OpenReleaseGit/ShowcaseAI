@@ -45,6 +45,8 @@ rm -rf "$OUT" && mkdir -p "$OUT/app/web"
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o "$OUT/ShowcaseAI.exe" .
 cp -r ../server ../shared ../notices ../package.json runtime stage/node_modules "$OUT/app/"
 cp -r ../web/dist "$OUT/app/web/dist"
+# The reader of pictures needs two of the models it comes with.
+find "$OUT/app/node_modules/paddle-ocr-onnx-models/models" -type f ! -name 'ch_PP-OCRv4_det_infer.onnx' ! -name 'en_PP-OCRv4_rec.onnx' -delete
 find "$OUT" -name '*.map' -type f -delete
 # The voice engine brings itself for every system. Only one of them runs here.
 find "$OUT/app/node_modules/onnxruntime-node/bin" -type f ! -path '*/win32/x64/*' -delete

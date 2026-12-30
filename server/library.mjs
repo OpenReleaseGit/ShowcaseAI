@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanBrief } from '../shared/options.js';
-import { blank, count, holds, lesson, revive } from './atlas.mjs';
+import { blank, count, holds, lesson, meet, revive, sitemap } from './atlas.mjs';
 import { Projects, STATE, dirOf, load, save } from './store.mjs';
 
 export const keyOf = (source) => createHash('sha256').update(`${source.kind}:${String(source.value).toLowerCase()}:${source.sub || ''}:${source.branch || ''}`).digest('hex').slice(0, 20);
@@ -29,15 +29,23 @@ export const starter = (app) => ({ brief: cleanBrief({ ...about(app.brief) }), m
 export const layoutOf = ([w]) => (w >= 1000 ? 'wide' : w >= 600 ? 'mid' : 'small');
 export const mapDir = (app, layout = 'wide') => join(dirOf(app.id), layout === 'wide' ? 'map' : `map-${layout}`);
 export const recall = (app, layout) => revive(load(join(mapDir(app, layout), 'atlas.json')));
-export function keep(app, layout, atlas) { mkdirSync(mapDir(app, layout), { recursive: true }); save(join(mapDir(app, layout), 'atlas.json'), JSON.stringify(atlas)); if (layout === 'wide' || !app.atlas) app.atlas = { ...app.atlas, ...count(atlas), home: atlas.home }; }
+export function keep(app, layout, atlas) { mkdirSync(mapDir(app, layout), { recursive: true }); save(join(mapDir(app, layout), 'atlas.json'), JSON.stringify(atlas)); if (layout === 'wide' || !app.atlas) save(join(dirOf(app.id), 'sitemap.md'), written(app, atlas)); if (layout === 'wide' || !app.atlas) app.atlas = { ...app.atlas, ...count(atlas), home: atlas.home }; }
 export const picture = (app, layout, id, jpg) => { mkdirSync(mapDir(app, layout), { recursive: true }); writeFileSync(join(mapDir(app, layout), `${id}.jpg`), jpg); };
 export function drop(app, layout) { rmSync(mapDir(app, layout), { recursive: true, force: true }); return blank(); }
+// The site map in words, with what every video so far has added to it. It lies next to the index as sitemap.md.
+export const written = (app, atlas) => sitemap(atlas, { name: app.name, what: app.app?.what, know: app.know, notes: app.notes });
 // The first look at another layout starts from the one that is known: same app, same places, other controls.
 export function seed(app, layout) { const a = recall(app, 'wide'); if (!a || layout === 'wide') return null; cpSync(mapDir(app), mapDir(app, layout), { recursive: true }); return { ...a, full: false, at: 0, of: '', dead: [] }; }
 // Hands a copy to a film. The film's scenes point into it, so it stays as it was when they were planned.
 export function lend(app, layout, to) { const dir = join(dirOf(to.id), 'map'); if (dir === mapDir(app, layout)) return; rmSync(dir, { recursive: true, force: true }); if (existsSync(mapDir(app, layout))) cpSync(mapDir(app, layout), dir, { recursive: true }); }
 
 // ---------- What filming teaches ----------
+// Screens that a film came across, and what the controls it used turned out to do, go into the library's index too. Films
+// number their screens for themselves, so everything is recognised again there and nothing is overwritten.
+export function met(p, layout, finds) {
+  const app = find(p.source), a = app && app !== p && finds.length && recall(app, layout); if (!a) return; for (const f of finds) { const [s, fresh] = meet(a, f.was, f.on, f.now); if (fresh && f.jpg) picture(app, layout, s.id, f.jpg); } keep(app, layout, a); Projects.save(app);
+}
+export function noted(app, { notes, old }, from) { app.notes = [...(app.notes || []).filter((_, i) => !old.includes(i + 1)), ...notes.filter((t) => !(app.notes || []).some((n) => n.text.toLowerCase() === t.toLowerCase())).map((text) => ({ text, from, at: Date.now() }))].slice(-60); }
 export function teach(p, layout, atlas) {
   const app = find(p.source); if (!app || app === p) return; const a = recall(app, layout); if (!a) return;
   for (const t of atlas.lessons) lesson(a, t); for (const d of atlas.dead) if (a.screens.some((s) => s.id === d.at && s.uses.some((u) => u.on === d.on)) && !a.edges.some((e) => e.from === d.at && e.on === d.on) && !a.dead.some((x) => x.at === d.at && x.on === d.on)) a.dead.push({ at: d.at, on: d.on });
