@@ -77,6 +77,7 @@ jobs:
       - run: npm run build
       - run: dotnet build desktop/helper -c Release --nologo
       - run: dotnet build tests/winapp -c Release --nologo
+      - run: dotnet build tests/winpaint -c Release --nologo
       - run: npm test
         env: { ONNXRUNTIME_NODE_INSTALL: skip }
       - run: ./tests/window.ps1 dist/ShowcaseAI/ShowcaseAI.exe
@@ -98,6 +99,7 @@ jobs:
       - run: npm run build
       - run: dotnet build desktop/helper -c Release --nologo
       - run: dotnet build tests/winapp -c Release --nologo
+      - run: dotnet build tests/winpaint -c Release --nologo
       - run: node --test --test-reporter spec tests/windows.test.mjs
       - uses: actions/upload-artifact@v4
         if: always()

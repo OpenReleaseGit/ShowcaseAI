@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { connect, createServer as tcp } from 'node:net';
 import { createRequire } from 'node:module';
 import { delimiter, dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import { LENT, equip, gearOf, needed } from './provide.mjs';
 
 const win = process.platform === 'win32';
 export const freePort = () => new Promise((ok, no) => { const s = tcp(); s.on('error', no); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
@@ -20,6 +21,8 @@ function tools(dir) {
   for (const t of ['npm', 'npx']) {
     writeFileSync(join(dir, win ? `${t}.cmd` : t), win ? `@"${process.execPath}" "${join(cli, `${t}-cli.js`)}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${join(cli, `${t}-cli.js`)}" "$@"\n`, { mode: 0o755 });
   }
+  // The other package managers come through npx, the first time something asks for them.
+  for (const [t, by] of Object.entries(LENT)) writeFileSync(join(dir, win ? `${t}.cmd` : t), win ? `@"${process.execPath}" "${join(cli, 'npx-cli.js')}" -y ${by} %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${join(cli, 'npx-cli.js')}" -y ${by} "$@"\n`, { mode: 0o755 });
 }
 
 // Only what programs need to run at all. Everything else about this computer stays out.
@@ -27,8 +30,8 @@ const PASS = ['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'SYSTEMDRIVE', 'PROG
 export function roomEnv(root, extra = {}) {
   const home = join(root, 'home'), tmp = join(root, 'tmp'), bin = join(root, 'bin'); for (const d of [home, tmp]) mkdirSync(d, { recursive: true }); tools(bin);
   const env = {}; for (const [k, v] of Object.entries(process.env)) if (PASS.includes(k.toUpperCase())) env[k] = v;
-  const path = Object.entries(process.env).find(([k]) => k.toUpperCase() === 'PATH')?.[1] || '';
-  return { ...env, PATH: [bin, dirname(process.execPath), path].join(delimiter), HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), TEMP: tmp, TMP: tmp, TMPDIR: tmp, USER: 'demo', USERNAME: 'demo', LOGNAME: 'demo', HOSTNAME: 'demo', CI: '1', BROWSER: 'none', NO_UPDATE_NOTIFIER: '1', npm_config_fund: 'false', npm_config_audit: 'false', npm_config_update_notifier: 'false', NEXT_TELEMETRY_DISABLED: '1', ASTRO_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1', FORCE_COLOR: '0', ...extra };
+  const gear = gearOf(root), path = Object.entries(process.env).find(([k]) => k.toUpperCase() === 'PATH')?.[1] || '';
+  return { ...env, ...gear.env, PATH: [...gear.path, bin, dirname(process.execPath), path].join(delimiter), HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), TEMP: tmp, TMP: tmp, TMPDIR: tmp, USER: 'demo', USERNAME: 'demo', LOGNAME: 'demo', HOSTNAME: 'demo', CI: '1', BROWSER: 'none', NO_UPDATE_NOTIFIER: '1', npm_config_fund: 'false', npm_config_audit: 'false', npm_config_update_notifier: 'false', NEXT_TELEMETRY_DISABLED: '1', ASTRO_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1', FORCE_COLOR: '0', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', COREPACK_ENABLE_STRICT: '0', COREPACK_ENABLE_AUTO_PIN: '0', YARN_ENABLE_IMMUTABLE_INSTALLS: 'false', PIP_DISABLE_PIP_VERSION_CHECK: '1', PYTHONUNBUFFERED: '1', ...extra };
 }
 
 // Whatever happens to the studio, the app it started must not live on.
@@ -37,7 +40,9 @@ process.on('exit', () => { for (const p of alive) try { if (win) execFileSync('t
 
 const clean = (s) => s.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').replace(/\r(?!\n)/g, '\n');
 export class Room {
-  constructor(root, { say = () => {} } = {}) { this.root = root; this.code = join(root, 'code'); this.say = say; this.tail = ''; }
+  constructor(root, { say = () => {}, kit } = {}) { this.root = root; this.kit = kit; this.code = join(root, 'code'); this.say = say; this.tail = ''; }
+  // Python, .NET and the like are fetched when a command asks for them.
+  equip(tools, { cwd, signal } = {}) { return equip(this.root, tools, { kit: this.kit, cwd: resolve(this.code, cwd || '.'), env: roomEnv(this.root), say: (l) => this.say(l), signal }); }
   spawn(command, cwd, env) {
     const at = resolve(this.code, cwd || '.'); if (at !== this.code && !at.startsWith(this.code + sep)) throw new Error('That folder is outside the project.');
     const p = spawn(command, { cwd: at, env: roomEnv(this.root, env), shell: true, windowsHide: true, detached: !win, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -45,8 +50,8 @@ export class Room {
     for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { const t = clean(String(d)); this.tail = (this.tail + t).slice(-6000); for (const l of t.split('\n')) if (l.trim()) this.say(l.trim().slice(0, 240)); });
     return p;
   }
-  run(command, { cwd, env, signal, limit = 15 * 60e3 }) {
-    this.tail = '';
+  async run(command, { cwd, env, signal, limit = 15 * 60e3 } = {}) {
+    this.tail = ''; await this.equip(needed(command), { cwd, signal });
     return new Promise((ok, no) => {
       const p = this.spawn(command, cwd, env), end = (e) => { clearTimeout(t); signal?.removeEventListener('abort', stop); e ? no(e) : ok(); };
       const stop = () => { kill(p); end(signal.reason); }, t = setTimeout(() => { kill(p); end(new Error(`"${command}" did not finish in ${limit / 60e3} minutes.`)); }, limit);
@@ -58,8 +63,9 @@ export class Room {
   async start({ start, cwd, env, port }, { signal, wait = 240e3 } = {}) {
     await this.stop();
     if (start === 'static') { this.server = await serve(resolve(this.code, cwd || '.')); return (this.url = `http://localhost:${this.server.address().port}/`); }
-    if (port && (await answers(port))) throw new Error(`Something else on this computer already uses port ${port}. Close it and try again.`);
-    this.tail = ''; let over = null, plain = 0;
+    // Another program sits on that port: the app gets a free one. If it insists on its own, what it prints decides.
+    if (port && (await answers(port))) { const free = await freePort(), swap = (v) => String(v).replace(new RegExp(`(?<!\\d)${port}(?!\\d)`, 'g'), String(free)); this.say(`Port ${port} is taken, so it gets ${free}`); start = swap(start); env = Object.fromEntries(Object.entries(env || {}).map(([k, v]) => [k, swap(v)])); port = free; }
+    this.tail = ''; await this.equip(needed(start), { cwd, signal }); let over = null, plain = 0, sick = 0;
     const p = (this.child = this.spawn(start, cwd, { PORT: String(port || 3000), HOST: '127.0.0.1', ...env }));
     p.on('error', (e) => { over = e; }); p.on('exit', (c) => { over ||= Object.assign(new Error(`The app stopped right after it started (${c}).`), { tail: this.tail }); });
     for (const end = Date.now() + wait; Date.now() < end; await pause(400)) {
@@ -74,6 +80,8 @@ export class Room {
           if (guess && (plain ||= Date.now()) > Date.now() - 1500) continue;
           return (this.url = url);
         }
+        // An app that answers every time with an error of its own will not get better by waiting. What it says helps to mend it.
+        if (r?.status >= 500) { sick ||= Date.now(); const ill = (await r.text().catch(() => '')).replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 1500); if (Date.now() - sick > 15e3) { const tail = `${this.tail}\n${ill}`; await this.stop(); throw Object.assign(new Error(`The app answers with an error (${r.status}).`), { tail }); } }
       }
     }
     await this.stop(); throw Object.assign(new Error('The app started but never answered with a page.'), { tail: this.tail });

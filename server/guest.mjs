@@ -6,6 +6,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { createServer, connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
+import { needed } from './provide.mjs';
 import { join2, line } from './wire.mjs';
 import { Room, freePort, roomEnv } from './workspace.mjs';
 
@@ -32,8 +33,9 @@ const does = {
   code: () => { const to = join(root, 'room', 'code'); rmSync(to, { recursive: true, force: true }); cpSync(boot.code, to, { recursive: true, filter: (f) => f === boot.code || !SKIP.has(basename(f)) }); return {}; },
   run: ({ command, ...o }, x) => at(x).run(command, { ...o, signal: x.signal }),
   start: async (r, x) => ({ url: await at(x).start(r, { signal: x.signal }) }),
+  equip: async ({ tools, cwd }, x) => { await at(x).equip(tools, { cwd, signal: x.signal }); return {}; },
   stop: async () => { await room?.stop(); },
-  env: ({ env }) => ({ env: { ...webview(), ...roomEnv(join(root, 'room'), env) }, cwd: join(root, 'room', 'code') }),
+  env: async ({ env, command, cwd }, x) => { await at(x).equip(needed(command), { cwd, signal: x.signal }); return { env: { ...webview(), ...roomEnv(join(root, 'room'), env) }, cwd: join(root, 'room', 'code') }; },
   program: ({ chromium }) => { const { from, to, file, stay } = boot.program; if (!stay && !copied) { mkdirSync(dirname(to), { recursive: true }); cpSync(from, to, { recursive: true }); copied = true; } return { path: join(stay ? from : to, file), profile: join(root, 'profile'), env: chromium ? {} : webview() }; },
   browser: async ({ args }) => {
     if (browser) { const gone = browser; browser = null; if (win) quiet('taskkill', ['/pid', String(gone.pid), '/T', '/F']); else gone.kill('SIGKILL'); }

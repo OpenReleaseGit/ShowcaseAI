@@ -90,7 +90,7 @@ namespace Showcase
                     Bag a = op switch
                     {
                         "canvas" => film.Canvas(Num(q, "w", 1440), Num(q, "h", 810)),
-                        "open" => Open(q, crew),
+                        "open" => Open(q, crew, film),
                         "roll" => film.Roll(Num(q, "on", 1) == 1, Num(q, "fps", 20)),
                         "front" => film.ToFront(Num(q, "on", 1) == 1),
                         "state" => State(film, crew),
@@ -123,7 +123,7 @@ namespace Showcase
         }
 
         // Starts a program or a command on the stage. A program started here appears here.
-        static Bag Open(Bag q, List<Process> crew)
+        static Bag Open(Bag q, List<Process> crew, Screen film)
         {
             string path = Str(q, "path"), args = Str(q, "args"), cwd = Str(q, "cwd"), command = Str(q, "command");
             if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
@@ -135,7 +135,7 @@ namespace Showcase
             var si = new ProcessStartInfo { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
             if (command != "") { si.FileName = Environment.GetEnvironmentVariable("COMSPEC") ?? "cmd.exe"; si.Arguments = "/d /s /c \"" + command + "\""; }
             else { if (!File.Exists(path)) throw new Exception("That program is not there: " + path); si.FileName = path; si.Arguments = args; }
-            si.WorkingDirectory = cwd != "" ? cwd : command != "" ? Environment.CurrentDirectory : Path.GetDirectoryName(path);
+            film.Own.Add(Path.GetFileNameWithoutExtension(si.FileName)); si.WorkingDirectory = cwd != "" ? cwd : command != "" ? Environment.CurrentDirectory : Path.GetDirectoryName(path);
             if (Get(q, "clean") is bool c && c) si.EnvironmentVariables.Clear();
             if (Get(q, "env") is Bag env) foreach (var kv in env) si.EnvironmentVariables[kv.Key] = kv.Value?.ToString() ?? "";
             // A question about administrator rights could only be answered on the other desktop, so the app runs with the person's own.

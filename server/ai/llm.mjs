@@ -3,9 +3,11 @@
 // for again when it does not fit.
 import * as chatgpt from './chatgpt.mjs';
 import * as openrouter from './openrouter.mjs';
+import { JOBS } from '../../shared/options.js';
 import { Settings } from '../store.mjs';
 
-// Newest of a family, so a new release is used the day it is listed. "deep" plans and writes, "quick" operates the app.
+// Newest of a family, so a new release is used the day it is listed. "deep" is for the jobs that take thought, "quick" for
+// those that are asked again and again while the app is on screen.
 const FAMILIES = {
   deep: [/^(openai\/)?gpt-[\d.]+-sol$/, /^(openai\/)?gpt-[\d.]+-terra$/, /^(openai\/)?gpt-[\d.]+$/, /^anthropic\/claude-sonnet-[\d.-]+$/, /^google\/gemini-[\d.]+-pro/],
   quick: [/^(openai\/)?gpt-[\d.]+-terra$/, /^(openai\/)?gpt-[\d.]+-luna$/, /^(openai\/)?gpt-[\d.]+-mini$/, /^(openai\/)?gpt-[\d.]+$/, /^google\/gemini-[\d.]+-flash$/],
@@ -18,19 +20,24 @@ export async function connections() {
   const s = await chatgpt.session();
   return { chatgpt: { on: s.status === 'connected' && s.sharing !== false, status: s.status, who: s.identity?.email || s.identity?.name || '' }, openrouter: { on: !!openrouter.keyOf() } };
 }
-async function route(kind) {
-  const c = await connections(), want = Settings.get('brain', {}), order = want.provider ? [want.provider] : ['chatgpt', 'openrouter'];
+const SPEED = { map: 'quick', drive: 'quick' }, LOOKS = /^(map|drive)$/;
+// job: one of JOBS. A choice for that job counts most, then the choice for all of them. Without either it is ChatGPT, except
+// that looking at the screen goes to OpenRouter when that is connected too, because ChatGPT's sign-in can't look at pictures.
+async function route(job) {
+  const kind = SPEED[job] || 'deep', c = await connections(), all = Settings.get('brain', {}) || {}, own = all.jobs?.[job], want = own?.provider && c[own.provider]?.on ? own : all, order = want.provider ? [want.provider] : LOOKS.test(job) && c.openrouter.on ? ['openrouter', 'chatgpt'] : ['chatgpt', 'openrouter'];
   for (const id of [...order, 'chatgpt', 'openrouter']) {
     if (!c[id]?.on) continue;
     const list = id === 'chatgpt' ? (await chatgpt.models()).map((m) => ({ id: m.slug, name: m.displayName })) : await openrouter.models();
     const m = (want.provider === id && list.find((x) => x.id === want.model)) || choose(list, kind);
-    if (m) return { id, model: m.id, thinks: m.thinks, sees: id === 'openrouter' && !!m.sees };
+    if (m) return { id, model: m.id, thinks: m.thinks, sees: id === 'openrouter' && !!m.sees, name: m.name || m.id };
   }
   throw Object.assign(new Error('Connect ChatGPT or OpenRouter first.'), { status: 412, code: 'no_brain' });
 }
 
+// Who does each job right now, for the person to see.
+export const crew = async () => Object.fromEntries(await Promise.all(JOBS.map(async ([id]) => [id, await route(id).then((r) => ({ provider: r.id, model: r.model, name: r.name, sees: r.sees }), () => null)])));
 // Whether the AI that plans can look at pictures. ChatGPT sign-in cannot; an OpenRouter model says so itself.
-export const sees = async (kind = 'deep') => (await route(kind).catch(() => ({}))).sees === true;
+export const sees = async (job = 'direct') => (await route(job).catch(() => ({}))).sees === true;
 // Pictures go with the last thing said, for a model that can look at them.
 const shown = (messages, images) => (!images.length ? messages : messages.map((m, i) => (i < messages.length - 1 ? m : { ...m, content: [{ type: 'text', text: m.content }, ...images.map((x) => ({ type: 'image_url', image_url: { url: `data:${x.type};base64,${x.data}` } }))] })));
 async function ask1({ id, model, thinks, sees: eyes }, { system, messages, signal, room, images = [] }) {
@@ -59,8 +66,8 @@ const pause = (ms, signal) => new Promise((ok, no) => { const t = setTimeout(ok,
 // check(answer, tries) returns the cleaned answer, or throws with words the model can act on. Something that is only a
 // matter of taste is worth asking for once more, never worth failing over, so check hears how often it was asked.
 // messages may be a function of whether the model can see the pictures that go with it.
-export async function think({ kind = 'deep', system, messages, check = (x) => x, signal, room = 6000, images = [] }) {
-  let rt = await route(kind), last;
+export async function think({ job = 'direct', system, messages, check = (x) => x, signal, room = 6000, images = [] }) {
+  let rt = await route(job), last; const kind = SPEED[job] || 'deep';
   if (typeof messages === 'function') messages = messages(!!rt.sees && images.length > 0);
   if (typeof messages === 'string') messages = [{ role: 'user', content: messages }];
   const talk = [...messages], rules = `${system}\n\nReply with one JSON object and nothing else.`;

@@ -82,8 +82,8 @@ test('a platform sets the format, and every value can be changed', () => {
   assert.deepEqual([b.aspect, b.preset, b.intensity, b.bgColor, b.bgImage, b.bg, b.capStyle, b.length, b.fxColor, b.intent, b.follow], ['16:9', 'youtube', 100, '#1d2b53', '', 'sunset', 'pop', 600, '#abcdef', 'feature', true]);
 });
 test('an outline is a short list of steps', () => {
-  const o = cleanOutline([{ text: '  Go to the   main page ' }, { text: '' }, { image: 'abcdef012345.png' }, { text: 'x', image: '../x.png' }, ...Array.from({ length: 20 }, () => ({ text: 'more' }))]);
-  assert.equal(o.length, 12); assert.deepEqual(o.slice(0, 3), [{ text: 'Go to the main page' }, { text: '', image: 'abcdef012345.png' }, { text: 'x' }]); assert.deepEqual(cleanOutline('no'), []);
+  const o = cleanOutline([{ text: '  Go to the   main page ' }, { text: '' }, { image: 'abcdef012345.png' }, { text: 'x', image: '../x.png' }, ...Array.from({ length: 30 }, () => ({ text: 'more' }))]);
+  assert.equal(o.length, 20); assert.deepEqual(cleanOutline([{ page: { id: 'S3', name: 'Reports', x: 1 } }, { page: { id: '../S3' } }]), [{ text: '', page: { id: 'S3', name: 'Reports' } }]); assert.deepEqual(o.slice(0, 3), [{ text: 'Go to the main page' }, { text: '', image: 'abcdef012345.png' }, { text: 'x' }]); assert.deepEqual(cleanOutline('no'), []);
   const kept = sticky(cleanBrief({ story: 'secret plan', signin: 'a / b', docs: 'https://x.y', outline: [{ text: 'a' }], setup: true, capStyle: 'pop' })); assert.equal(kept.capStyle, 'pop'); for (const k of ['story', 'signin', 'docs', 'outline', 'setup', 'context', 'bgImage']) assert.equal(k in kept, false, k);
 });
 test('the camera follows the pointer only while something is dragged', () => {
@@ -139,6 +139,9 @@ test('files the person hands over are checked', async () => {
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]), f = keepImage(png); assert.match(f, /^[0-9a-f]{12}\.png$/); assert.throws(() => keepImage(Buffer.from('<svg onload=alert(1)>')));
   const b = adopt('aaaaaaaaaaaa', cleanBrief({ bg: 'image', bgImage: f, outline: [{ text: 'One', image: f }, { text: 'Two', image: '0123456789ab.png' }] })); assert.ok(existsSync(join(assetsOf('aaaaaaaaaaaa'), f)) && !existsSync(join(INBOX, f))); assert.deepEqual(b.outline, [{ text: 'One', image: f }, { text: 'Two' }]);
   assert.equal(adopt('bbbbbbbbbbbb', cleanBrief({ bg: 'image', bgImage: '0123456789ab.png' })).bg, 'auto', 'a picture that is not there is not a backdrop');
+  // What goes with the instructions: pictures and anything that is text. A web page is kept as its words.
+  const { keepFile, texts, pictures } = await import('../server/files.mjs'), note = keepFile(Buffer.from('<h1>Plan</h1><script>x</script><p>Start calm</p>'), 'C:\\me\\plan.html'.split('\\').at(-1)), shot = keepFile(png, 'shot.png'); assert.equal(note.name, 'plan.html'); assert.throws(() => keepFile(Buffer.from('%PDF-1.7 x'), 'a.pdf'), /text files/); assert.throws(() => keepFile(Buffer.from([0, 1, 255, 254]), 'a.bin'));
+  const w = adopt('cccccccccccc', cleanBrief({ files: [note, shot, { file: '0123456789ab.txt', name: 'gone' }, { file: '../x.txt' }], outline: [{ page: { id: 'S2', name: 'Week' } }] })); assert.deepEqual(w.files, [note, shot]); assert.equal(w.outline[0].page.id, 'S2'); assert.match(texts('cccccccccccc', w.files)[0].text, /# Plan\nStart calm/); assert.equal(pictures('cccccccccccc', w).length, 1);
   // A zip written by hand: what a project is made of, and what must never be unpacked.
   const entries = [['app/index.html', '<h1>Hi</h1>', 8], ['app/.env', 'KEY=1', 0], ['../evil.txt', 'x', 0], ['app/node_modules/x/i.js', 'x', 0], ['app/src/a.js', 'export {}', 0]], locals = [], cds = []; let at = 0;
   for (const [name, text, method] of entries) { const n = Buffer.from(name), raw = Buffer.from(text), data = method ? deflateRawSync(raw) : raw, h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(method, 8); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(n.length, 26); const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(method, 10); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42); locals.push(h, n, data); cds.push(c, n); at += 30 + n.length + data.length; }
@@ -146,4 +149,25 @@ test('files the person hands over are checked', async () => {
   const zip = join(home, 'app.zip'), out = join(home, 'unzipped'); writeFileSync(zip, Buffer.concat([...locals, cd, end])); mkdirSync(out); const root = unzip(zip, out);
   assert.equal(root, join(out, 'app')); assert.equal(readFileSync(join(root, 'index.html'), 'utf8'), '<h1>Hi</h1>'); assert.ok(existsSync(join(root, 'src', 'a.js'))); for (const gone of [join(root, '.env'), join(root, 'node_modules'), join(home, 'evil.txt'), join(out, '..', 'evil.txt')]) assert.ok(!existsSync(gone), gone);
   writeFileSync(zip, 'not a zip'); assert.throws(() => unzip(zip, join(home, 'nothing')));
+});
+test('what an app misses is read from what it says', async () => {
+  const { remedy, missing, complete, installOf } = await import('../server/provide.mjs'), { rmSync } = await import('node:fs'), code = join(home, 'needs'), put = (f, t) => { mkdirSync(join(code, f, '..'), { recursive: true }); writeFileSync(join(code, f), typeof t === 'string' ? t : JSON.stringify(t)); };
+  put('package.json', { dependencies: { express: '4' } }); put('web/package.json', { devDependencies: { vite: '7' } }); put('pnpm-lock.yaml', ''); assert.equal(installOf(code), 'pnpm install'); rmSync(join(code, 'pnpm-lock.yaml'));
+  assert.deepEqual(missing(`Error: Cannot find module 'express/lib/x'\nFailed to resolve import "@scope/a/b" from "src/x.js"\nCannot find module './own.js'\nCan't resolve '@/lib/mine'\nNo module named 'yaml.nodes'`), { js: ['express', '@scope/a'], py: ['yaml'] });
+  const run = { start: 'npm run dev', install: 'npm ci', cwd: '' }, cure = (tail, did = new Set()) => remedy({ tail, run, code, did });
+  assert.equal(cure("'vite' is not recognized as an internal or external command").run.also[0].command, 'npm install', 'packages that were never installed'); assert.equal(cure('sh: 1: pnpm: not found') != null, true);
+  assert.equal(cure('npm error code ERESOLVE').run.install, 'npm ci --legacy-peer-deps'); assert.equal(cure('npm error `npm ci` can only install packages when your package.json and package-lock.json are in sync').run.install, 'npm install');
+  assert.deepEqual(cure('/bin/sh: 1: python: not found').tools, ['python']); assert.equal(cure("ModuleNotFoundError: No module named 'cv2'").run.also[0].command, 'python -m pip install opencv-python'); assert.equal(cure("Cannot find module 'left-pad'").run.also[0].command, 'npm install --legacy-peer-deps left-pad');
+  assert.equal(cure('npm error code ERESOLVE', new Set(['peer'])), null, 'no cure is tried twice'); assert.equal(cure('Segmentation fault'), null); assert.equal(cure("Cannot find module 'x; rm -rf ~'"), null, 'only what looks like a package is a package');
+  put('.env.example', 'A=1'); const c = complete(code, { start: 'npm run dev', install: '' }); assert.match(c.run.install, /^npm install$/); assert.ok(c.notes.length === 1 && !complete(code, c.run).notes.length, 'settings are taken once');
+});
+test('a film never apologises', async () => {
+  const { SORRY, keyName } = await import('../server/director.mjs');
+  for (const t of ['The recording stops short here.', 'This demo could not show the mixer.', 'No controls were found.', 'The video was unable to open the menu.', 'The export could not be shown.']) assert.match(t, SORRY); for (const t of ['The video exports in seconds.', "You can't lose a draft.", 'Nothing is sent before you say so.', 'Find a file that was not saved.', 'Record a demo without leaving the app.']) assert.doesNotMatch(t, SORRY);
+  assert.deepEqual(['ctrl + shift+n', 'f9', 'alt+F8', 'esc', 'rm -rf'].map(keyName), ['Control+Shift+N', 'F9', 'Alt+F8', 'Escape', '']);
+});
+test('a picture is read without an AI', async () => {
+  const { pixels, words, shapes } = await import('../server/sight.mjs'), { execFileSync } = await import('node:child_process'), font = process.platform === 'win32' ? 'fontfile=C\\\\:/Windows/Fonts/segoeui.ttf' : 'font=Sans';
+  const jpg = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=0x30363b:s=800x400,drawtext=${font}:text='Channel rack':x=100:y=100:fontsize=16:fontcolor=white,drawbox=300:200:34:34:0x9fe070:fill`, '-frames:v', '1', '-q:v', '2', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1']);
+  const pic = await pixels(jpg), text = await words(pic); assert.equal(text.length, 1); assert.match(text[0].name, /^Channel ?rack$/); assert.ok(Math.abs(text[0].rect[0] - 100) < 8 && Math.abs(text[0].rect[1] - 100) < 8); const [b] = shapes(pic, text); assert.ok(Math.abs(b[0] - 300) < 6 && Math.abs(b[2] - 34) < 12, `${b}`);
 });

@@ -1,10 +1,10 @@
 // The choices about a video, grouped the way a person thinks about them. The composer and the editor show the same panels:
 // b is the brief, put(patch) changes it, id is the project the pictures belong to (none while the video is being set up).
 import { useId, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2, Upload, X } from 'lucide-react';
-import { ASPECTS, BACKDROPS, CAPTION_SPOTS, CAPTION_STYLES, CLICK_STYLES, CURSORS, FRAMES, INTENTS, LENGTH, OUTLINE_MOST, PRESETS, QUALITIES, RATES, SCALE_NAMES, STYLES, TRANSITIONS, TYPING, VIEWPORTS, frameSize, matches, presetOf } from '../../../shared/options.js';
+import { Upload } from 'lucide-react';
+import { ASPECTS, BACKDROPS, CAPTION_SPOTS, CAPTION_STYLES, CLICK_STYLES, CURSORS, FRAMES, LENGTH, PRESETS, QUALITIES, RATES, SCALE_NAMES, STYLES, TRANSITIONS, TYPING, VIEWPORTS, frameSize, matches, presetOf } from '../../../shared/options.js';
 import { assetUrl, go, upload } from '../lib/api.js';
-import { Area, Btn, Cards, Chip, Color, Field, Group, IconBtn, Notice, Range, Seg, Select, Switch } from './kit.jsx';
+import { Btn, Cards, Chip, Color, Group, Notice, Range, Seg, Select, Switch } from './kit.jsx';
 
 const pairs = (o) => Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? v : v.name, v.line]);
 export const lengthOf = (s) => (s < 60 ? `${s} sec` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} sec` : ''}`);
@@ -20,46 +20,7 @@ function usePicture(id, done) {
 }
 
 // ---------- What the video is about ----------
-export function StoryPanel({ b, put, tone = true }) {
-  const kind = INTENTS[b.intent];
-  return <>
-    <Group title="What kind of video?" note="This decides what the AI plans to show">
-      <Cards label="Kind of video" className="two" value={b.intent} onChange={(v) => put({ intent: v })} options={pairs(INTENTS)} />
-      <Field label={b.intent === 'feature' ? 'The feature and its story' : 'The story to tell'} hint={kind.hint}>{(id, hint) => <Area id={id} aria-describedby={hint} rows={3} placeholder={b.intent === 'feature' ? 'The calendar view: drag a task to another day, then show how the board updates' : 'Show how a team plans a week: create a board, add tasks, invite someone'} value={b.story} onChange={(v) => put({ story: v })} />}</Field>
-    </Group>
-    {tone && <TonePanel b={b} put={put} />}
-  </>;
-}
 export const TonePanel = ({ b, put }) => <Group title="Tone" note="The narrator's voice and the pace of the cut"><Cards label="Tone" value={b.style} onChange={(v) => put({ style: v })} options={pairs(STYLES)} /></Group>;
-// The rough outline: a list of steps in order, each a sentence and maybe a picture. The AI follows it loosely.
-export function Outline({ list, onChange, id }) {
-  const [said, setSaid] = useState(''), box = useRef(null);
-  const set = (i, x) => onChange(list.map((s, k) => (k === i ? { ...s, ...x } : s)));
-  const move = (i, d) => { const n = [...list], [s] = n.splice(i, 1); n.splice(i + d, 0, s); onChange(n); setSaid(`Step ${i + 1} is now step ${i + d + 1}`); requestAnimationFrame(() => box.current?.querySelectorAll('li')[i + d]?.querySelector(d < 0 ? '[data-up]' : '[data-down]')?.focus()); };
-  const add = () => { onChange([...list, { text: '', _k: Date.now() }]); requestAnimationFrame(() => box.current?.querySelector('li:last-child textarea')?.focus()); };
-  return <div className="guide" ref={box}>
-    {list.length ? <ol>{list.map((s, i) => <Step key={s._k ?? i} s={s} i={i} n={list.length} id={id} set={(x) => set(i, x)} move={(d) => move(i, d)} remove={() => { onChange(list.filter((_, k) => k !== i)); setSaid(`Step ${i + 1} removed`); }} />)}</ol> : <p className="guide-0">No outline yet. Without one the AI decides what to show. Add steps to steer it.</p>}
-    <Btn onClick={add} disabled={list.length >= OUTLINE_MOST}><Plus size={16} />Add a step</Btn>
-    <span className="sr" role="status">{said}</span>
-  </div>;
-}
-function Step({ s, i, n, id, set, move, remove }) {
-  const pic = usePicture(id, (file) => set({ image: file }));
-  return <li>
-    <span className="num" aria-hidden="true">{i + 1}</span>
-    <div className="guide-t">
-      <Area aria-label={`Step ${i + 1}`} placeholder={i ? 'Go to settings, explain the settings' : 'Go to the main page, explain the main page'} value={s.text} onChange={(v) => set({ text: v })} />
-      {s.image && <span className="pic"><img src={assetUrl(id, s.image)} alt={`Picture for step ${i + 1}`} /><IconBtn label={`Remove the picture from step ${i + 1}`} onClick={() => set({ image: undefined })}><X size={14} /></IconBtn></span>}
-    </div>
-    <span className="tools">
-      {pic.field}<IconBtn label={s.image ? `Replace the picture of step ${i + 1}` : `Add a picture to step ${i + 1}`} onClick={pic.open} disabled={pic.busy}><ImagePlus size={16} /></IconBtn>
-      <IconBtn label={`Move step ${i + 1} up`} data-up disabled={!i} onClick={() => move(-1)}><ArrowUp size={16} /></IconBtn>
-      <IconBtn label={`Move step ${i + 1} down`} data-down disabled={i === n - 1} onClick={() => move(1)}><ArrowDown size={16} /></IconBtn>
-      <IconBtn label={`Remove step ${i + 1}`} onClick={remove}><Trash2 size={16} /></IconBtn>
-    </span>
-  </li>;
-}
-
 // ---------- Where the video goes ----------
 export function FormatPanel({ b, put, filmed }) {
   const pre = PRESETS[b.preset], [W, H] = frameSize(b.aspect, b.size), most = Math.min(LENGTH.max, pre?.most || LENGTH.max), over = b.length > most;
