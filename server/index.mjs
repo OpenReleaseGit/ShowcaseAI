@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { JOBS, PRESETS, cleanBrief, sticky } from '../shared/options.js';
+import { JOBS, PRESETS, cleanBrief, recall, sticky } from '../shared/options.js';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { connections, crew } from './ai/llm.mjs';
 import * as openrouter from './ai/openrouter.mjs';
@@ -53,11 +53,11 @@ const full = (p) => { const { tour, ...rest } = p, app = p.kind === 'app' ? p : 
 const shelf = (a) => ({ id: a.id, name: a.name, what: a.app?.tagline || a.app?.what || '', state: a.state, stage: a.stage, source: a.source, atlas: a.atlas, indexed: a.indexed, recipes: a.know?.flows.length || 0, videos: library.films(a).length, updated: a.updated });
 const account = async () => ({ ...(await connections()), brain: Settings.get('brain', {}) });
 
-on('GET', '/api/state', async () => ({ projects: Projects.list().filter((p) => p.kind !== 'app').map(card), apps: library.all().map(shelf), account: await account(), voice: await voice.status(), last: cleanBrief(Settings.get('last', {})), busy: studio.busy(), desk: canStage(), vm: await vm.status(), theme: Settings.get('theme', ''), update: update.status() }));
+on('GET', '/api/state', async () => ({ projects: Projects.list().filter((p) => p.kind !== 'app').map(card), apps: library.all().map(shelf), account: await account(), voice: await voice.status(), last: cleanBrief(recall(Settings.get('last', {}))), busy: studio.busy(), desk: canStage(), vm: await vm.status(), theme: Settings.get('theme', ''), update: update.status() }));
 on('POST', '/api/source', ({ b }) => parse(b.text));
 // Puts an app in the library and starts to index it. One that is there already is opened as it is.
 on('POST', '/api/apps', ({ b }) => { const source = parse(b.source), was = library.find(source), a = library.ensure(source, b.brief); if (!was && b.name) a.name = String(b.name).slice(0, 60); if (was && b.brief) a.brief = cleanBrief({ ...a.brief, ...b.brief }); Projects.save(a); if (b.index && a.state === 'draft') { if (studio.busy()) a.state = 'new'; else studio.go(a.id, 'read'); Projects.save(a); } return { ...full(a), known: !!was }; });
-on('POST', '/api/apps/:id/videos', ({ p }) => { const a = Projects.get(p.id); if (a.kind !== 'app') throw oops('No such app', 404); const s = library.starter(a), x = Projects.create({ ...s.more, source: a.source, brief: { ...cleanBrief(Settings.get('last', {})), ...Object.fromEntries(['context', 'docs', 'signin', 'audience', 'setup', 'own', 'vm'].map((k) => [k, s.brief[k]])) } }); if (x.brief.bg === 'image') x.brief.bg = 'auto'; x.name = a.name; x.state = 'draft'; if (a.atlas) { library.lend(a, 'wide', x); x.atlas = a.atlas; } if (a.know) x.know = structuredClone(a.know); Projects.save(x); return full(x); });
+on('POST', '/api/apps/:id/videos', ({ p }) => { const a = Projects.get(p.id); if (a.kind !== 'app') throw oops('No such app', 404); const s = library.starter(a), x = Projects.create({ ...s.more, source: a.source, brief: { ...cleanBrief(recall(Settings.get('last', {}))), ...Object.fromEntries(['context', 'docs', 'signin', 'audience', 'setup', 'own', 'vm'].map((k) => [k, s.brief[k]])) } }); if (x.brief.bg === 'image') x.brief.bg = 'auto'; x.name = a.name; x.state = 'draft'; if (a.atlas) { library.lend(a, 'wide', x); x.atlas = a.atlas; } if (a.know) x.know = structuredClone(a.know); Projects.save(x); return full(x); });
 on('POST', '/api/projects/:id/enough', ({ p }) => { studio.enough(p.id); });
 on('POST', '/api/projects', ({ b }) => { const p = Projects.create({ source: parse(b.source), brief: b.brief }); adopt(p.id, p.brief); if (b.name) p.name = String(b.name).slice(0, 60); if (b.draft) p.state = 'draft'; Projects.save(p); if (!b.draft) { Settings.set('last', sticky(p.brief)); if (!studio.busy()) studio.go(p.id, 'read'); } return full(p); });
 const DOC_MOST = 40e6;
@@ -88,7 +88,7 @@ on('POST', '/api/projects/:id/go', async ({ p, b }) => {
   if (b.ready) await studio.ready(p.id);
   if (b.run) x.app.run = cleanRun(b.run);
   if (Array.isArray(b.scenes)) studio.board(p.id, b.scenes);
-  if (b.front) x.front = true; if (x.state === 'draft' && x.kind !== 'app') Settings.set('last', sticky(x.brief)); if (b.remap) x.brief.remap = true; if (b.deep) x.brief.deep = true;
+  if (b.idea !== undefined) studio.choose(p.id, b.idea); if (b.front) x.front = true; if (x.state === 'draft' && x.kind !== 'app') Settings.set('last', sticky(x.brief)); if (b.remap) x.brief.remap = true; if (b.deep) x.brief.deep = true;
   return full(studio.go(p.id, b.from));
 });
 on('POST', '/api/projects/:id/stop', async ({ p }) => { await studio.stop(p.id); return full(Projects.get(p.id)); });

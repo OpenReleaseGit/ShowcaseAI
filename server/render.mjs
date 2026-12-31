@@ -7,6 +7,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lookKey } from '../shared/compose.js';
 import { STYLES, frameSize } from '../shared/options.js';
+import { SOUNDS, sound } from '../shared/sound.js';
 import { along, musicGain, srt, swell, timeline } from '../shared/timeline.js';
 import { readWav, resample, writeWav } from '../shared/wave.js';
 import { openBrowser } from './camera.mjs';
@@ -14,7 +15,7 @@ import { ffmpeg, start } from './ffmpeg.mjs';
 import { bed } from './music.mjs';
 import { FILMS, dirOf } from './store.mjs';
 
-const VERSION = 4; // raise when compose.js draws something differently
+const VERSION = 6; // raise when compose.js draws something differently
 const sinks = new Map();
 // The render page posts its pictures here. Waiting for FFmpeg is what keeps memory flat.
 export async function receive(id, body) { const s = sinks.get(id); if (!s) throw Object.assign(new Error('gone'), { status: 410 }); s.frames(+s.n); for await (const b of body) if (!s.p.stdin.write(b)) { const c = new AbortController(); await Promise.race([once(s.p.stdin, 'drain', c), once(s.p, 'close', c)]).finally(() => c.abort()); } }
@@ -32,6 +33,12 @@ export async function pageFor(base, token, project) {
 export async function poster(project, words, { base, token }) {
   const [W, H] = frameSize(project.brief.aspect, 1080), stage = await pageFor(base, token, project);
   try { const page = await stage.open(), url = await page.evaluate((x) => window.poster(x), { W, H, ...words }); return Buffer.from(url.split(',')[1], 'base64'); } finally { await stage.close(); }
+}
+
+// Moments of the film as small pictures, for an AI that looks the cut over.
+export async function stills(project, times, { base, token }) {
+  const [W, H] = frameSize(project.brief.aspect, 720), stage = await pageFor(base, token, project);
+  try { const page = await stage.open(), out = []; for (const T of times) { const url = await page.evaluate((x) => window.still(x), { W: Math.round(W * 0.6), H: Math.round(H * 0.6), T }); out.push({ type: 'image/jpeg', data: url.split(',')[1] }); } return out; } finally { await stage.close(); }
 }
 
 export async function render(project, { base, token, signal, note = () => {} }) {
@@ -75,6 +82,7 @@ function mix(project, tl, seconds, music) {
   const rate = 48000, n = Math.ceil(seconds * rate), out = new Float32Array(n), dir = join(dirOf(project.id), 'voice'), add = (data, ms, gain) => { const o = Math.round((ms / 1000) * rate); for (let i = 0; i < data.length && o + i < n; i++) if (o + i >= 0) out[o + i] += data[i] * gain; };
   for (const l of tl.lines) if (l.file) add(resample(readWav(readFileSync(join(dir, l.file))), rate), l.at, 1);
   if (project.brief.clicks) { const c = click(rate); for (const at of tl.clicks) add(c, at, 0.11); }
+  if (project.brief.sounds) for (const x of tl.fx) if (SOUNDS[x.k]) add(sound(x.k, rate), x.at, x.g);
   if (project.brief.keySound) { const k = tap(rate); tl.keys.forEach((at, i) => add(k, at, 0.05 + 0.02 * ((i * 7) % 3))); }
   if (!music) return writeWav({ rate, channels: [out] });
   const [L, R] = music, a = new Float32Array(n), b = new Float32Array(n), pts = swell(tl), loud = musicGain(project.brief.musicVol), step = 480; let g = 0;

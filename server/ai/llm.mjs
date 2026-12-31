@@ -23,8 +23,9 @@ export async function connections() {
 const SPEED = { map: 'quick', drive: 'quick' }, LOOKS = /^(map|drive)$/;
 // job: one of JOBS. A choice for that job counts most, then the choice for all of them. Without either it is ChatGPT, except
 // that looking at the screen goes to OpenRouter when that is connected too, because ChatGPT's sign-in can't look at pictures.
-async function route(job) {
-  const kind = SPEED[job] || 'deep', c = await connections(), all = Settings.get('brain', {}) || {}, own = all.jobs?.[job], want = own?.provider && c[own.provider]?.on ? own : all, order = want.provider ? [want.provider] : LOOKS.test(job) && c.openrouter.on ? ['openrouter', 'chatgpt'] : ['chatgpt', 'openrouter'];
+// eyes: the job goes better with pictures, so without a choice it goes to an account that can look at them.
+async function route(job, eyes = false) {
+  const kind = SPEED[job] || 'deep', c = await connections(), all = Settings.get('brain', {}) || {}, own = all.jobs?.[job], want = own?.provider && c[own.provider]?.on ? own : all, order = want.provider ? [want.provider] : (eyes || LOOKS.test(job)) && c.openrouter.on ? ['openrouter', 'chatgpt'] : ['chatgpt', 'openrouter'];
   for (const id of [...order, 'chatgpt', 'openrouter']) {
     if (!c[id]?.on) continue;
     const list = id === 'chatgpt' ? (await chatgpt.models()).map((m) => ({ id: m.slug, name: m.displayName })) : await openrouter.models();
@@ -37,13 +38,13 @@ async function route(job) {
 // Who does each job right now, for the person to see.
 export const crew = async () => Object.fromEntries(await Promise.all(JOBS.map(async ([id]) => [id, await route(id).then((r) => ({ provider: r.id, model: r.model, name: r.name, sees: r.sees }), () => null)])));
 // Whether the AI that plans can look at pictures. ChatGPT sign-in cannot; an OpenRouter model says so itself.
-export const sees = async (job = 'direct') => (await route(job).catch(() => ({}))).sees === true;
+export const sees = async (job = 'direct', eyes = false) => (await route(job, eyes).catch(() => ({}))).sees === true;
 // Pictures go with the last thing said, for a model that can look at them.
 const shown = (messages, images) => (!images.length ? messages : messages.map((m, i) => (i < messages.length - 1 ? m : { ...m, content: [{ type: 'text', text: m.content }, ...images.map((x) => ({ type: 'image_url', image_url: { url: `data:${x.type};base64,${x.data}` } }))] })));
-async function ask1({ id, model, thinks, sees: eyes }, { system, messages, signal, room, images = [] }) {
+async function ask1({ id, model, thinks, sees: eyes }, { effort = 'low', system, messages, signal, room, images = [] }) {
   if (id === 'chatgpt') return (await chatgpt.respond({ model, instructions: system, input: messages, signal })).text;
   if (eyes) messages = shown(messages, images);
-  const r = await openrouter.call('/chat/completions', { signal, json: { model, max_tokens: room + (thinks ? 8000 : 0), ...(thinks ? { reasoning: { effort: 'low' } } : {}), messages: [{ role: 'system', content: system }, ...messages] } });
+  const r = await openrouter.call('/chat/completions', { signal, json: { model, max_tokens: room + (thinks ? (effort === 'low' ? 8000 : 16000) : 0), ...(thinks ? { reasoning: { effort } } : {}), messages: [{ role: 'system', content: system }, ...messages] } });
   return r.choices?.[0]?.message?.content || '';
 }
 
@@ -67,14 +68,14 @@ const pause = (ms, signal) => new Promise((ok, no) => { const t = setTimeout(ok,
 // matter of taste is worth asking for once more, never worth failing over, so check hears how often it was asked.
 // messages may be a function of whether the model can see the pictures that go with it.
 export async function think({ job = 'direct', system, messages, check = (x) => x, signal, room = 6000, images = [] }) {
-  let rt = await route(job), last; const kind = SPEED[job] || 'deep';
+  let rt = await route(job, images.length > 0), last; const kind = SPEED[job] || 'deep';
   if (typeof messages === 'function') messages = messages(!!rt.sees && images.length > 0);
   if (typeof messages === 'string') messages = [{ role: 'user', content: messages }];
   const talk = [...messages], rules = `${system}\n\nReply with one JSON object and nothing else.`;
   for (let i = 0; i < 4; i++) {
     signal?.throwIfAborted();
     let text;
-    try { text = await ask1(rt, { system: rules, messages: talk, signal, room, images }); }
+    try { text = await ask1(rt, { effort: SPEED[job] || job === 'setup' ? 'low' : 'medium', system: rules, messages: talk, signal, room, images }); }
     catch (e) {
       signal?.throwIfAborted(); last = e;
       // The plan is used up for now: the other account carries on when there is one.

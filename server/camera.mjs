@@ -143,7 +143,7 @@ export class Camera extends Recorder {
       const r = await spot(), to = s.to ? await this.eval((n) => window.__sc.at(n), s.to) : s.tox > 0 ? { x: s.tox, y: s.toy, w: 0, h: 0 } : null; if (!to) throw new Error('The place to drop it is not on the page.');
       await this.move(r.x + r.w / 2, r.y + r.h / 2); rec.click = Date.now(); await this.page.mouse.down(); await pause(160); await this.move(to.x + to.w / 2, to.y + Math.min(to.h / 2, 80)); await pause(200); await this.page.mouse.up(); rec.rect = around(rec.rect, box(to, this.win || this.view));
     } else if (s.do === 'open') { if (!this.stays(new URL(s.path || '/', this.home).href)) throw new Error('Stay inside the app.'); await this.go(s.path || '/'); }
-    else if (s.do === 'wait') { const end = Date.now() + Math.min(90, +s.seconds || 8) * 1000; while (Date.now() < end) { this.signal?.throwIfAborted(); if (s.for && (await this.look()).items.some((x) => x.name.toLowerCase().includes(String(s.for).toLowerCase()))) break; await pause(300); } }
+    else if (s.do === 'wait') await this.until(s, rec);
     else throw new Error(`There is no action called "${s.do}".`);
     rec.t1 = Date.now(); rec.calm = await this.settle(this.quick ? 2600 : s.do === 'wait' ? 1500 : 5000, this.quick ? (acts ? 320 : 160) : acts ? 700 : 380); await wait(180);
   }

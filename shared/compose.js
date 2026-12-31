@@ -2,7 +2,7 @@
 // while editing is what is exported. Sizes are fractions of the frame, so 1080p and 4K look the same, and a tall frame
 // gets type as big as a wide one of the same area.
 import { BACKDROPS, SCALES } from './options.js';
-import { GROW, cursorAt, fitIn, frameAt, seatOf, sourceAt, viewAt, winAt } from './timeline.js';
+import { GROW, SET, cursorAt, fitIn, frameAt, seatOf, sourceAt, viewAt, winAt } from './timeline.js';
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const out = (p) => 1 - (1 - clamp(p)) ** 4, inn = (p) => clamp(p) ** 3;
@@ -192,7 +192,7 @@ function scene(c, W, H, seg, t, x) {
 // Which picture the title card shows at a moment of its little reel.
 const reelAt = (seg, take, t) => { const i = seg.reel ? seg.reel.findLastIndex((r) => t >= r.at) : -1; return i < 0 ? null : { i, r: seg.reel[i], t: Math.min(seg.reel[i].b, seg.reel[i].a + (t - seg.reel[i].at)) }; };
 function card(c, W, H, seg, t, x) {
-  const { look, picture, film, U } = x, open = seg.kind === 'open', leave = open ? inn((t - seg.dur + 300) / 300) : 0, side = wide(W, H); backdrop(c, W, H, look, undefined, film.art);
+  const { look, picture, film, U } = x, open = seg.kind === 'open', hot = (open && seg.cold) || 0, leave = open ? inn((t - seg.dur + 300) / 300) : 0, side = wide(W, H); backdrop(c, W, H, look, undefined, film.art);
   const t0 = t; if (!open) t += 190; // the last scene has just left, so the end card is already on its way in
   const size = U * (seg.title.length > 16 ? 0.105 : 0.14), L = W * (side ? 0.05 : 0.08), max = W * (side ? 0.34 : 0.84), mid = side ? H / 2 : H * (tall(W, H) ? 0.25 : 0.2);
   // The app itself stands beside its name. Before the first scene it shows a moment of what is coming, one after the other.
@@ -200,17 +200,25 @@ function card(c, W, H, seg, t, x) {
   if (shot) {
     const p = beside(film, W, H, U, shot.size, t0), q = open && !seg.stays ? leave : 0, whole = { x: 0, y: 0, w: p.w, h: p.h }, kk = p.w / shot.size[0], show = (take, im, at) => { const o = holder(take, at, im, whole, kk); if (o === whole) put(c, im, whole); else { c.fillStyle = groundOf(film); c.fillRect(0, 0, p.w, p.h); put(c, im, o); } }; let X = p.x, Y = p.y, k = 1, rot = p.rot, a = 1;
     if (!open && seg.trans === 'grow') { const top = bar(film, U), s = seat(W, H, shot.size, U, top, under(film)), e = 1 - glide(t0 / GROWN); k = (s.w / p.w) ** e; rot *= 1 - e; X += (s.x + s.w / 2 - p.x - p.w / 2) * e; Y += (s.y + s.h / 2 - p.y - p.h / 2) * e; }
+    // A film that begins in the middle of it: the window fills the frame, close on what happens, one hard cut after the other.
+    // Then it makes room for the title.
+    else if (hot) {
+      const s = seat(W, H, shot.size, U, bar(film, U), under(film)), e = glide((t - hot) / SET), r = t < hot ? now.r : seg.reel[now.i - 1] || now.r, age = Math.min(t, hot) - r.at, [vx, vy, vz] = r.v || [shot.size[0] / 2, shot.size[1] / 2, 1], z = vz * (1 + 0.035 * clamp(age / 2600)) * (1 + 0.045 * (1 - out(age / 280))), ks = s.w / shot.size[0], near = clamp((vz - 1) / 0.25);
+      const px = 0.5 + ((s.x + vx * ks) / W - 0.5) * near, py = 0.5 + ((s.y + vy * ks) / H - 0.5) * near, cx = W / 2 + (s.x + s.w / 2 - px * W) * z, cy = H / 2 + (s.y + s.h / 2 - py * H) * z;
+      k = ((s.w * z) / p.w) ** (1 - e); rot *= e; X = cx + (p.x + p.w / 2 - cx) * e - p.w / 2; Y = cy + (p.y + p.h / 2 - cy) * e - p.h / 2; a = clamp(t / 140) * (1 - q);
+    }
     else { const e = 1 - out((t - 120) / 900); a = clamp((t - 120) / 260) * (1 - q); X += e * W * (side ? 0.3 : 0); Y += e * H * (side ? 0.06 : 0.12); }
     c.save(); c.globalAlpha = a; c.translate(X + p.w / 2, Y + p.h / 2); c.rotate(rot); c.scale(k, k); c.translate(-p.w / 2, -p.h / 2); shadow(c, 0, 0, p.w, p.h, U * 0.012, U); c.save(); rr(c, 0, 0, p.w, p.h, U * 0.012); c.clip(); c.fillStyle = groundOf(film); c.fillRect(0, 0, p.w, p.h);
     show(shot, pic, now ? now.t : shot.frames.at(-1));
     // The next moment wipes over the one before.
-    if (now?.i) { const w = seg.reel[now.i - 1], e = glide((t - now.r.at) / 320), old = film.shots[w.shot], im = e < 1 && old && picture(old.id, frameAt(old.frames, w.b)); if (im) { c.save(); c.globalAlpha = a; c.beginPath(); c.rect(p.w * e, 0, p.w * (1 - e), p.h); c.clip(); show(old, im, w.b); c.restore(); } }
+    if (now?.i && !hot) { const w = seg.reel[now.i - 1], e = glide((t - now.r.at) / 320), old = film.shots[w.shot], im = e < 1 && old && picture(old.id, frameAt(old.frames, w.b)); if (im) { c.save(); c.globalAlpha = a; c.beginPath(); c.rect(p.w * e, 0, p.w * (1 - e), p.h); c.clip(); show(old, im, w.b); c.restore(); } }
     c.restore(); c.restore();
   }
   c.textAlign = 'left'; c.fillStyle = look.ink;
   if (open) {
+    const D = seg.dur - (hot && hot + 200); if (hot) t -= hot + 200; if (hot && t < 0) return;
     font(c, 780, size, 'normal'); let px = size; const fit = Math.min(1, max / Math.max(...seg.title.split(' ').map((w) => c.measureText(w).width))); px *= fit; font(c, 780, px); const rows = wrap(c, seg.title, max), small = U * 0.041; font(c, 480, small); const sub = seg.line ? wrap(c, seg.line, max) : [], high = rows.length * px * 1.02 + sub.length * small * 1.3 + U * 0.03; let y = mid - high / 2 + px * 0.82;
-    rows.forEach((l, i) => { font(c, 780, px); c.fillStyle = look.ink; rise(c, l, L, y, px, t - 200 - i * 90, { leave: seg.dur - 480 - 200, style: film.title }); y += px * 1.02; }); y += U * 0.03 - px * 0.82 + small * 0.6; sub.forEach((l, i) => { font(c, 480, small); c.fillStyle = look.soft; rise(c, l, L, y, small, t - 620 - i * 80, { step: 36, leave: seg.dur - 420 - 620 }); y += small * 1.3; });
+    rows.forEach((l, i) => { font(c, 780, px); c.fillStyle = look.ink; rise(c, l, L, y, px, t - 200 - i * 90, { leave: D - 480 - 200, style: film.title }); y += px * 1.02; }); y += U * 0.03 - px * 0.82 + small * 0.6; sub.forEach((l, i) => { font(c, 480, small); c.fillStyle = look.soft; rise(c, l, L, y, small, t - 620 - i * 80, { step: 36, leave: D - 420 - 620 }); y += small * 1.3; });
   } else {
     if (seg.trans === 'grow') t -= 520; // not while the window is still passing by
     const big = U * 0.074, small = U * 0.036; font(c, 740, big); const rows = wrap(c, seg.line || film.name, max); let y = mid - ((rows.length - 1) * big * 1.08) / 2 - U * 0.01; rows.forEach((l, i) => { font(c, 740, big); c.fillStyle = look.ink; rise(c, l, L, y, big, t - 240 - i * 90); y += big * 1.08; });
@@ -243,6 +251,16 @@ function caption(c, W, H, U, cues, T, o = {}) {
   c.restore();
 }
 
+// One to four large words that land on the picture for a moment. A number runs up to where it belongs.
+function slam(c, W, H, U, seg, t, look) {
+  const q = seg.pops?.find((x) => t >= x.at && t < x.to); if (!q) return false; const age = t - q.at, a = clamp(age / 110) * (1 - inn((t - q.to + 220) / 220)), num = q.text.match(/\d+(?:[.,]\d+)*/), part = num && (Number(num[0].replace(/,/g, '')) < 20 ? 1 : out(age / 520));
+  const text = !num ? q.text : q.text.replace(num[0], () => { const s = num[0], point = s.match(/\.(\d+)$/)?.[1].length || 0, group = /,\d{3}/.test(s), v = Number(s.replace(/,/g, '')) * part; return !Number.isFinite(v) || part > 0.995 ? s : group ? Math.round(v).toLocaleString('en-US') : v.toFixed(point); });
+  let px = U * (wide(W, H) ? 0.2 : 0.17), rows; const max = W * 0.84; for (; px > U * 0.06; px *= 0.94) { font(c, 820, px); rows = wrap(c, q.text, max); if (rows.length <= (wide(W, H) ? 1 : 3) && rows.every((r) => c.measureText(r).width <= max)) break; }
+  c.save(); c.globalAlpha = a; c.fillStyle = 'rgba(8,9,12,.66)'; c.fillRect(0, 0, W, H); const s = 1 + 0.42 * (1 - back(age / 300)) + 0.02 * clamp(age / 1500), full = rows.map((r) => c.measureText(r).width), y0 = H * 0.5 - ((rows.length - 1) * px * 1.02) / 2 + px * 0.34;
+  c.translate(W / 2, H / 2); c.scale(s, s); c.translate(-W / 2, -H / 2); c.textAlign = 'center'; c.fillStyle = '#fff'; c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = px * 0.16; (rows.length === 1 ? [text] : rows).forEach((r, i) => c.fillText(r, W / 2, y0 + i * px * 1.02));
+  c.shadowColor = 'transparent'; const w = Math.max(...full) * out((age - 90) / 420); c.fillStyle = look.mark === '#14161a' ? '#ffd84d' : look.mark; c.fillRect(W / 2 - Math.max(...full) / 2, y0 + (rows.length - 1) * px * 1.02 + px * 0.2, w, px * 0.055); c.restore(); return true;
+}
+
 // Keys as they are pressed: what is typed runs along in a strip, and a key with a name gets a cap of its own.
 const KEYCAPS = { Enter: '⏎ Enter', Escape: 'Esc', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Backspace: '⌫', Delete: 'Del', ' ': 'Space', Control: 'Ctrl', Meta: '⌘', Alt: 'Alt', Shift: '⇧ Shift', Tab: '⇥ Tab' };
 const KEY_HOLD = 900, KEY_FADE = 260;
@@ -270,7 +288,8 @@ export function draw(c, W, H, film, T, picture) {
   const seg = film.tl.segs.findLast((g) => g.at <= T) || film.tl.segs[0]; if (!seg) return; const t = T - seg.at, look = (film.look ||= lookOf(film)), U = unit(W, H), fx = film.fx || {}, cap = film.cap || {};
   c.save(); c.globalAlpha = 1; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.textBaseline = 'alphabetic';
   if (seg.kind === 'scene') scene(c, W, H, seg, t, { take: film.shots[seg.id], look, picture, film, U }); else card(c, W, H, seg, t, { look, picture, film, U });
-  if (seg.kind === 'scene' && fx.keys !== false) keycast(c, W, H, U, seg, t, { captions: film.captions, pos: cap.pos || 'bottom', scale: cap.scale, color: fx.color });
+  const big = seg.kind === 'scene' && slam(c, W, H, U, seg, t, look);
+  if (!big && seg.kind === 'scene' && fx.keys !== false) keycast(c, W, H, U, seg, t, { captions: film.captions, pos: cap.pos || 'bottom', scale: cap.scale, color: fx.color });
   if (film.captions) caption(c, W, H, U, film.tl.cues, T, { ...cap, color: fx.color }); c.restore();
 }
 // One still that says what the film is about: a few large words, and the app beside or under them, close enough to read.
@@ -298,7 +317,7 @@ export function needs(film, T) {
 // Two moments with the same mark look the same, so a renderer can reuse the picture. Empty while something moves by itself.
 export function mark(film, T) {
   const seg = film.tl.segs.findLast((g) => g.at <= T); if (!seg || seg.kind !== 'scene') return ''; const t = T - seg.at, src = sourceAt(seg, t);
-  if (seg.focus?.some((f) => t >= f.from - 20 && t <= f.to + 20) || t < Math.max(seg.enter, 380 + 560 + seg.title.split(' ').length * 70) || t > seg.dur - 262 || (src.clip?.cut && t - src.clip.at < 240) || seg.clicks.some((h) => t >= h.at - 90 && t - h.at < 620)) return '';
+  if (seg.pops?.some((q) => t >= q.at - 20 && t <= q.to + 20) || seg.focus?.some((f) => t >= f.from - 20 && t <= f.to + 20) || t < Math.max(seg.enter, 380 + 560 + seg.title.split(' ').length * 70) || t > seg.dur - 262 || (src.clip?.cut && t - src.clip.at < 240) || seg.clicks.some((h) => t >= h.at - 90 && t - h.at < 620)) return '';
   if (film.fx?.keys !== false && keysNow(seg, t)) return '';
   const q = film.captions && film.tl.cues.find((x) => T >= x.at && T < x.end); if (q && T - q.at < 170) return '';
   const take = film.shots[seg.id], v = viewAt(seg, take, t); return [seg.id, frameAt(take.frames, src.t), v.x.toFixed(2), v.y.toFixed(2), v.z.toFixed(4), cursorAt(take, src.t)?.map((n) => n.toFixed(1)), q ? `${q.at}/${q.words.filter((w) => T >= w.at).length}` : ''].join('|');

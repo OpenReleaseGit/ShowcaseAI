@@ -8,8 +8,8 @@ export const STYLES = {
   },
   youtube: {
     name: 'YouTube', line: 'Upbeat host, quick cuts',
-    voice: 'A software YouTuber who has lived with this app and tells one viewer about it, as "you" and "I". Starts with the problem, is curious about what happens next, reacts to what comes up on screen, says honestly what it is good for. Conversational and quick. Never says "hey guys", never asks to like or subscribe.',
-    act: 'Speak like a YouTuber telling a friend about an app: lively, curious, conversational, real emphasis on the words that matter, quicker when things move and slower for the result. The same voice and energy all the way through.',
+    voice: 'A host people come back for. Talks to one viewer, as "you" and "I", the way you tell a friend about something odd you just found. Curious, quick, a little dry. Sets things up, holds back the answer, lets the screen deliver it, and then reacts in three words. Has opinions and admits it when something is only half as good. Short sentences next to long ones. Never says "hey guys", never asks to like or subscribe, never sells.',
+    act: 'Speak like a host telling a friend about something odd they just found: lively, curious, amused, real emphasis on the words that matter, quicker when things move, a small held breath before a result, and an honest smile when it works. The same voice and energy all the way through.',
     zoom: 2, pace: 1.12, enter: 0.42, title: 'punch',
   },
   launch: {
@@ -96,13 +96,14 @@ export const CLICK_STYLES = { ring: 'Ring', pulse: 'Pulse', target: 'Target' };
 export const TYPING = { slow: ['Slow', 1.7], natural: ['Natural', 1], fast: ['Fast', 0.45] };
 
 // What plays under the narrator. All of it is made by the app itself, so it is free to use anywhere.
-export const MUSIC = { none: 'No music', calm: 'Calm', focus: 'Focus', bright: 'Bright', drive: 'Drive', own: 'Your file' };
+// auto: whatever fits the idea of the film.
+export const MUSIC = { auto: 'Fits the story', none: 'No music', calm: 'Calm', focus: 'Focus', bright: 'Bright', drive: 'Drive', own: 'Your file' };
 
 export const DEFAULTS = {
   // About the app
   context: '', audience: '', must: '', signin: '', docs: '',
   // The video
-  intent: 'full', story: '', outline: [], files: [], style: 'professional',
+  intent: 'full', story: '', outline: [], files: [], style: 'youtube',
   // Where it goes
   preset: 'youtube', aspect: '16:9', size: 1080, fps: 60, length: 60,
   // Camera
@@ -114,7 +115,7 @@ export const DEFAULTS = {
   // Pointer and keys
   cursor: 'arrow', cursorSize: 'm', halo: false, clickFx: true, clickStyle: 'ring', fxColor: '#ff4d3d', keyFx: true, typing: 'natural', clicks: true, keySound: false,
   // Music, and how loud it is
-  music: 'none', musicVol: 50, musicFile: '', musicName: '',
+  music: 'auto', musicVol: 50, sounds: true, musicFile: '', musicName: '',
   // Before filming
   viewport: 'auto',
   ask: true, // stop for a yes at every step a person would want to look at: the commands, the storyboard, the cut
@@ -124,8 +125,11 @@ export const DEFAULTS = {
   setup: false, // let the person use the app first, to sign in or enter keys
 };
 // What is remembered from one video to the next. Never what was said about one particular app.
-export const STICKY = ['style', 'preset', 'aspect', 'size', 'fps', 'length', 'follow', 'zoom', 'intensity', 'transition', 'captions', 'capStyle', 'capPos', 'capSize', 'bg', 'bgColor', 'bgColor2', 'frame', 'cursor', 'cursorSize', 'halo', 'clickFx', 'clickStyle', 'fxColor', 'keyFx', 'typing', 'clicks', 'keySound', 'music', 'musicVol', 'viewport', 'ask'];
+export const STICKY = ['style', 'preset', 'aspect', 'size', 'fps', 'length', 'follow', 'zoom', 'intensity', 'transition', 'captions', 'capStyle', 'capPos', 'capSize', 'bg', 'bgColor', 'bgColor2', 'frame', 'cursor', 'cursorSize', 'halo', 'clickFx', 'clickStyle', 'fxColor', 'keyFx', 'typing', 'clicks', 'keySound', 'music', 'musicVol', 'sounds', 'viewport', 'ask'];
 export const sticky = (b) => Object.fromEntries(STICKY.filter((k) => b[k] !== undefined && !(k === 'music' && b[k] === 'own')).map((k) => [k, b[k]]));
+// What was remembered before sounds and fitting music existed still says "none" where nobody chose that.
+export const recall = (b = {}) => (b.sounds === undefined ? Object.fromEntries(Object.entries(b).filter(([k, v]) => !(k === 'music' && v === 'none') && !(k === 'style' && v === 'professional'))) : b);
+export const tuneOf = (b, idea) => (b.music === 'auto' ? idea?.tune || 'focus' : b.music);
 // Choices that only count while filming: changing them later means filming again.
 export const SHOOT_KEYS = ['viewport', 'typing', 'aspect'];
 
@@ -156,12 +160,12 @@ export function cleanBrief(b = {}) {
   if (/^[0-9a-f]{12}\.mp3$/.test(b.musicFile || '')) { out.musicFile = b.musicFile; out.musicName = text(b.musicName, 60); }
   for (const k of ['bgColor', 'bgColor2', 'fxColor']) if (HEX.test(b[k] || '')) out[k] = b[k].toLowerCase();
   if (FILE.test(b.bgImage || '')) out.bgImage = b.bgImage;
-  for (const k of ['captions', 'clicks', 'ask', 'follow', 'zoom', 'halo', 'clickFx', 'keyFx', 'keySound', 'setup', 'own', 'vm', 'remap']) if (typeof b[k] === 'boolean') out[k] = b[k];
+  for (const k of ['captions', 'clicks', 'ask', 'follow', 'zoom', 'halo', 'clickFx', 'keyFx', 'keySound', 'sounds', 'setup', 'own', 'vm', 'remap']) if (typeof b[k] === 'boolean') out[k] = b[k];
   return out;
 }
 
 // How many scenes fit: few, so that each one has the time to get somewhere, and how many words may be said over them.
-export const scenesFor = (sec) => (sec <= 20 ? 2 : sec <= 75 ? 3 : sec <= 110 ? 4 : sec <= 150 ? 5 : sec <= 240 ? 6 : 8);
+export const scenesFor = (sec) => (sec <= 20 ? 2 : sec <= 50 ? 3 : sec <= 85 ? 4 : sec <= 130 ? 5 : sec <= 240 ? 6 : 8);
 export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style === 'launch' ? 1.3 : style === 'tutorial' ? 2 : style === 'youtube' ? 2.35 : 2.15));
 
 // The road from an address to a film, in the words the app shows.
@@ -169,6 +173,7 @@ export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style
 export const JOBS = [
   ['setup', 'Engineer', 'Reads the code, installs what is missing and gets the app running'],
   ['map', 'Guide', 'Labels the pages of the index and keeps the written site map up to date'],
+  ['muse', 'Head writer', 'Finds the idea worth watching, sharpens the words and judges the finished cut as a viewer'],
   ['direct', 'Director', 'Learns how the app is used, writes the storyboard and looks over the footage'],
   ['drive', 'Driver', 'Looks at the screen, plans a few steps ahead and uses the app'],
   ['write', 'Writer', 'Writes the narration, checks it against the footage and writes the title and description'],

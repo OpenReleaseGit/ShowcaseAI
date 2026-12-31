@@ -31,6 +31,10 @@ export async function brain(script, { voice = tone, port = 0 } = {}) {
     if (/^You review the recorded/.test(system)) return script.review ? script.review(last) : { good: true };
     if (/^You edit one line/.test(system)) return { say: script.reword || 'Said another way.' };
     if (/^You prepare a finished video/.test(system)) return script.publish || { titles: ['A short list, start to finish', 'Two', 'Three'], about: 'What it does.\n\nHow it does it.', tags: ['to-do', 'list'], thumb: 'Shorter lists', scene: 1 };
+    if (/^You are the head writer/.test(system)) return script.pitch ? script.pitch(last) : { notice: { nuisance: 'Lists that never end.', doubt: 'One more list?', odd: ['Tasks fall off by themselves'], moves: ['The list fills up'] }, ideas: ['bet', 'riddle', 'doubt', 'build'].map((shape, i) => ({ shape, title: `Idea ${i + 1} about a list`, hook: `One list and no second chance, round ${i + 1}.`, question: 'Does the list hold?', stake: 'An evening', turns: ['A task goes on the list'], twist: 'It is still there', ending: 'The list, full', tune: 'focus' })) };
+    if (/^You have seen ten thousand/.test(system)) return script.judge || { marks: [1, 2, 3, 4].map((idea) => ({ idea, click: 5, stay: 4 + idea, fresh: 5, pays: 5, true: 9, doable: 9, leaves: 'Never' })), pick: 4 };
+    if (/^You punch up narration/.test(system)) return script.table || { open: 0, lines: [] };
+    if (/^You watch a finished video/.test(system)) return script.watch ? script.watch(last) : { marks: { hook: 7, clear: 8, curious: 6, pace: 7, fun: 6, ending: 7 }, curve: [{ at: 0, feel: 7, why: 'It starts at once' }], verdict: 'Short and clear.', fixes: [] };
     if (/^You check narration/.test(system)) return { fixes: [] };
     if (/^You get apps running/.test(system)) return typeof script.fix === 'function' ? script.fix(last) : script.fix;
     throw new Error(`nothing to say to: ${system.slice(0, 80)}`);
@@ -41,7 +45,7 @@ export async function brain(script, { voice = tone, port = 0 } = {}) {
     if (req.url.includes('output_modalities=speech')) return json({ data: [{ id: 'test/voice', name: 'Test voice', supported_voices: ['one'] }] });
     if (req.url.startsWith('/models')) return json({ data: [{ id: 'openai/gpt-6-sol', name: 'Test', created: 1 }] });
     if (req.url.startsWith('/audio/speech')) { asked.push(['speech', b.input]); res.writeHead(200, { 'content-type': 'audio/wav' }); return res.end(voice(b.input)); }
-    try { const a = answer(b); asked.push(['chat', b.messages[0].content.slice(0, 40), a, b.messages]); json({ choices: [{ message: { content: JSON.stringify(a) } }] }); } catch (e) { json({ error: { message: e.message } }, 400); }
+    try { const a = typeof script === 'function' ? await script(b) : answer(b); if (typeof script === 'function' && !a) throw new Error('no answer'); asked.push(['chat', b.messages[0].content.slice(0, 40), a, b.messages]); json({ choices: [{ message: { content: JSON.stringify(a) } }] }); } catch (e) { json({ error: { message: e.message } }, 400); }
   });
   await new Promise((r) => server.listen(port, '127.0.0.1', r)); return { url: `http://127.0.0.1:${server.address().port}`, asked, speech, close: () => server.close() };
 }

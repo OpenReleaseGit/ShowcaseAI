@@ -12,9 +12,10 @@ import * as director from './director.mjs';
 import { TOLD, forget as unhistory, spoken } from './edit.mjs';
 import { ingest, links } from './docs.mjs';
 import { pictures, texts } from './files.mjs';
+import * as muse from './muse.mjs';
 import { publish } from './publish.mjs';
 import { find, linesOf, pause, sameScreen, wordsOf } from './recorder.mjs';
-import { render } from './render.mjs';
+import { render, stills } from './render.mjs';
 import * as library from './library.mjs';
 import { complete, missing, needed, remedy } from './provide.mjs';
 import { digest, fetchCode, guessRun, printOf } from './source.mjs';
@@ -284,13 +285,26 @@ async function plan(p, signal) {
   // The pages the person picked are always among them. One is found by its name when the index was made anew since.
   const atlas = atlasOf(p), all = atlas?.screens || []; for (const s of p.brief.outline || []) if (s.page) { const t = all.find((x) => x.id === s.page.id && (!s.page.name || x.name === s.page.name)) || all.find((x) => x.name === s.page.name); if (t) s.page = { id: t.id, name: t.name }; else delete s.page; }
   let ids = []; if (atlas && !maps.write(atlas, ROOM)) { say(p, 'Picking the screens this video needs'); ids = await director.choose({ app: p.app, brief: p.brief, given, know: p.know, index: maps.index(atlas), ids: atlas.screens.map((s) => s.id), signal }); ids = [...new Set([...(p.brief.outline || []).map((s) => s.page?.id).filter(Boolean), ...ids])]; }
-  say(p, 'Finding the story'); const ask = { app: p.app, brief: p.brief, atlas, map: maps.view(atlas, ids, Math.max(ROOM, ids.length * 700)), know: p.know, images, given, signal }; let r = await director.plan(ask);
+  const map = maps.view(atlas, ids, Math.max(ROOM, ids.length * 700)); await dream(p, map, all.map((s) => s.id), given, signal); say(p, 'Turning the idea into scenes'); const ask = { app: p.app, brief: p.brief, atlas, map, know: p.know, idea: p.idea, images, given, signal }; let r = await director.plan(ask);
   // The first idea is read once more the way a viewer would, and written again without what would lose them.
   if (r.scenes.length > 1) { note(p, 'Reading the storyboard as a viewer would'); r = await director.plan({ ...ask, draft: r }).catch((e) => { signal.throwIfAborted(); console.error('second draft:', e.message); return r; }); }
   p.tale = r.tale; if (r.tale.want) say(p, `The story: ${r.tale.want}`, 'know');
   p.app.name = r.name; p.app.tagline = r.tagline; if (!p.named) p.name = r.name; p.scenes = r.scenes.map((s) => ({ id: uid(), ...s })); p.flips = []; p.script = null; say(p, `${p.scenes.length} scenes: ${p.scenes.map((s) => s.title).join(', ')}`, 'know');
   if (p.brief.ask) return { what: 'plan' };
 }
+
+// Several ideas for the film, and a viewer who is hard to please to pick one. The person can pick another at the storyboard,
+// or ask for new ones. Without an idea the film is still made, only plainer.
+async function dream(p, map, ids, given, signal) {
+  const old = p.ideas; if (old?.keep && old.list[old.pick]) { old.keep = false; p.idea = old.list[old.pick]; say(p, `Telling it as "${p.idea.title}"`, 'know'); return; }
+  say(p, 'Looking for the film in it'); const ask = { app: p.app, brief: p.brief, map, know: p.know, given, ids, signal };
+  try {
+    const { notice, ideas } = await muse.pitch({ ...ask, past: old?.past || [] }); say(p, `${ideas.length} ideas. Asking a viewer who is hard to please`); const r = await muse.judge({ ...ask, ideas }).catch((e) => { signal.throwIfAborted(); console.error('judge:', e.message); return { ideas, pick: 0 }; });
+    p.ideas = { notice, list: r.ideas, pick: r.pick, past: [...(old?.past || []), ...ideas.map(({ title, hook }) => ({ title, hook }))].slice(-15) }; p.idea = r.ideas[r.pick]; say(p, `The idea: ${p.idea.title}. ${p.idea.question}`, 'know');
+  } catch (e) { signal.throwIfAborted(); console.error('pitch:', e.message); p.idea = null; p.ideas = old ? { ...old, keep: false } : null; say(p, 'No idea came of it, so the film tells it straight', 'bad'); }
+}
+// The person's choice among the ideas, for the storyboard that is about to be written. n: which one, or 'new' for others.
+export function choose(id, n) { const p = Projects.get(id), x = p.ideas; if (!x) return; if (n === 'new') x.keep = false; else if (x.list[n]) { x.pick = +n; x.keep = true; } else throw Object.assign(new Error('There is no such idea.'), { status: 400 }); }
 
 // ---------- Film ----------
 async function shoot(p, signal) {
@@ -352,7 +366,7 @@ async function reach(p, cam, scene) {
   } finally { cam.quick = false; }
 }
 // What the writer is told about a step.
-const noted = ({ n, do: d, label, name, typed, shown, turned, flags }) => ({ n, do: d, label, name, typed, shown, ...(turned ? { turned } : {}), ...(flags ? { flags } : {}) });
+const noted = ({ n, do: d, label, name, typed, shown, turned, flags, drawn, gone, waited, met, for: want }) => ({ n, do: d, label, name, typed, shown, ...((drawn || gone > 2) && !shown?.length ? { drawn: true } : {}), ...(waited > 1500 ? { waited: Math.round(waited / 1000) } : {}), ...(met ? { met, for: want } : {}), ...(turned ? { turned } : {}), ...(flags ? { flags } : {}) });
 const named = (m) => `${m.do}|${m.on || m.name || m.key || m.for || ''}|${m.text || m.by || ''}`;
 // Whether a step did anything a viewer could see.
 const vain = (r) => !r.error && /^(click|double|right|press|choose)$/.test(r.do) && r.from === r.to && !r.shown.length && !r.result && !r.popup && !r.shut && !r.moved && !r.turned && !r.drawn;
@@ -432,8 +446,30 @@ const shot = (p) => p.scenes.filter((s) => s.take);
 // The backdrop takes the app's own colour. One screen may show none of it, so every screen that was filmed is asked.
 function tint(p) { const all = [p.app.colors, ...p.scenes.map((s) => s.colors)].filter(Boolean), bold = all.map((c) => c.accent).filter(Boolean), near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 60, best = bold.map((c) => [c, bold.filter((x) => near(x, c)).length]).sort((a, b) => b[1] - a[1])[0]; p.app.colors = { ground: all.at(-1)?.ground || null, accent: best?.[0] || null }; }
 async function write(p, signal) {
-  p.scenes = shot(p); sweep(p); tint(p); say(p, 'Writing the narration from the footage'); const learnt = jot(p, signal), script = await director.write({ app: p.app, brief: p.brief, know: p.know, tale: p.tale, scenes: p.scenes, signal }); await learnt;
-  say(p, 'Checking every line against the footage'); await proof(p, script, p.scenes, signal); p.script = script; p.fitted = false; p.cut = false;
+  p.scenes = shot(p); sweep(p); tint(p); say(p, 'Writing the narration from the footage'); const learnt = jot(p, signal), script = await director.write({ app: p.app, brief: p.brief, know: p.know, tale: p.tale, idea: p.idea, scenes: p.scenes, signal }); await learnt;
+  await sharpen(p, script, signal); say(p, 'Checking every line against the footage'); await proof(p, script, p.scenes, signal); p.script = script; p.fitted = false; p.cut = false; p.seen = false; p.watch = null;
+}
+// The words are read aloud to somebody with their thumb on the next video, and the lines that lose them are written again.
+async function sharpen(p, script, signal) {
+  note(p, 'Reading it aloud and cutting what is dull'); const known = director.knownOf({ app: p.app, brief: p.brief, know: p.know, scenes: p.scenes }), r = await muse.table({ app: p.app, brief: p.brief, tale: p.tale, idea: p.idea, scenes: p.scenes, script, known, signal }).catch((e) => { signal.throwIfAborted(); console.error('table:', e.message); return null; });
+  if (r) { if (r.open) script.open.say = script.open.others[r.open - 1]; let n = r.open ? 1 : 0; for (const l of r.lines) { if (l.line === 'open' && r.open) continue; muse.lineAt(script, l.line).say = l.say; n++; } if (n) say(p, `Made ${many(n, 'line')} livelier`, 'fix'); } delete script.open.others;
+  // Large words that are no longer said have lost their reason.
+  tidy(script);
+}
+const tidy = (script) => { const plain = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); for (const s of script.scenes) for (const b of s.beats) if (b.pop && !plain(b.say).includes(plain(b.pop))) delete b.pop; };
+// The finished cut is watched the way a stranger would. What loses them is mended, and it is watched again; a change that
+// does not make it better is taken back. Done once for a script, so nothing the person changes later is touched.
+async function premiere(p, signal) {
+  if (p.seen !== false) return; const known = director.knownOf({ app: p.app, brief: p.brief, know: p.know, scenes: p.scenes }), eyes = await sees('muse', true).catch(() => false); let best = null; const marks = [];
+  for (let round = 0; round < 3; round++) {
+    note(p, round ? 'Watching it again' : 'Watching the cut as a stranger would'); const tl = timeline(p), times = eyes ? muse.glimpses(tl) : [], pictures = eyes ? await stills(p, times, env).catch((e) => { signal.throwIfAborted(); console.error('stills:', e.message); return []; }) : [];
+    const r = await muse.watch({ app: p.app, brief: p.brief, idea: p.idea, script: p.script, scenes: p.scenes, known, text: muse.cutText(p, tl), secs: Math.round(tl.dur / 1000), pictures, times, signal }).catch((e) => { signal.throwIfAborted(); console.error('watch:', e.message); return null; }); if (!r) break; marks.push(r.score);
+    if (best && r.score < best.r.score) { p.script = best.script; await speak(p, signal); p.stage = 'check'; say(p, 'The changes did not make it better, so they are taken back', 'know'); break; }
+    say(p, `Watched as a stranger: ${r.score} of 10. ${r.verdict}`, 'know'); best = { r, script: structuredClone(p.script) }; if (!r.fixes.length || round === 2 || r.score >= 8.5) break;
+    for (const f of r.fixes) { const l = muse.lineAt(p.script, f.line); if (!l) continue; l.say = f.cut ? '' : f.say; l.voice = null; if (f.cut) delete l.pop; say(p, f.cut ? `Lets the picture speak: ${f.why}` : `Said better: ${f.why}`, 'fix'); }
+    tidy(p.script); await proof(p, p.script, p.scenes, signal); await speak(p, signal);
+  }
+  if (best) p.watch = { marks: best.r.marks, score: best.r.score, curve: best.r.curve, verdict: best.r.verdict, rounds: marks, saw: eyes }; p.seen = true; Projects.save(p);
 }
 // Adds what this film found out to the written site map of the app, once, while the narration is being written.
 async function jot(p, signal) {
@@ -444,7 +480,7 @@ async function jot(p, signal) {
     if (own) library.keep(app, size, own); chart(p, atlas); p.know = { ...p.know, notes: app.notes }; Projects.save(app); if (got.notes.length) say(p, `Added to the site map: ${got.notes.join(' ')}`, 'know');
   } catch (e) { signal.throwIfAborted(); console.error('jot:', e.message); }
 }
-async function proof(p, script, scenes, signal) { const { fixes } = await director.proof({ app: p.app, tale: p.tale, scenes, script, signal }).catch((e) => { signal.throwIfAborted(); console.error('proof:', e.message); return { fixes: [] }; }); for (const f of fixes) { const b = script.scenes[f.at[0]].beats[f.at[1]], s = scenes[f.at[0]]; if (director.contrary(f.say, s.steps.filter((k) => b.steps.includes(k.n)), s.steps.findLast((k) => k.flags)?.flags)) continue; b.say = f.say; say(p, `Corrected a line: ${f.wrong}`, 'fix'); } }
+async function proof(p, script, scenes, signal) { const known = director.knownOf({ app: p.app, brief: p.brief, know: p.know, scenes }), { fixes } = await director.proof({ app: p.app, tale: p.tale, scenes, script, signal }).catch((e) => { signal.throwIfAborted(); console.error('proof:', e.message); return { fixes: [] }; }); for (const f of fixes) { const b = script.scenes[f.at[0]].beats[f.at[1]], s = scenes[f.at[0]]; if (director.unfair(f.say, { scene: s, steps: b.steps }, known)) continue; b.say = f.say; say(p, `Corrected a line: ${f.wrong}`, 'fix'); } }
 
 // ---------- Voice ----------
 const VOICED = (style) => STYLES[style]?.act || '';
@@ -463,8 +499,8 @@ export async function speak(p, signal) {
   }
   p.fitted = true; for (const l of [p.script.open, p.script.close]) if (l && !l.say) l.voice = null; voice.prune(dir, new Set([...lines(p).map((l) => l.voice.file), ...spoken(p.id)])); Projects.save(p);
 }
-// How long the picture of one line stands still, and nothing is pointed at meanwhile.
-const stood = (g, b) => g.clips.filter((c) => c.a === c.b && c.at >= b.at - 1 && c.at < b.at + b.dur).reduce((n, c) => n + c.dur - g.focus.reduce((m, f) => m + Math.max(0, Math.min(f.to, c.at + c.dur) - Math.max(f.from, c.at)), 0), 0);
+// How long the picture of one line stands still while nothing is pointed at, no large words stand there and the camera rests.
+const stood = (g, b) => g.clips.filter((c) => c.a === c.b && c.at >= b.at - 1 && c.at < b.at + b.dur).reduce((n, c) => n + c.dur - [...g.focus, ...(g.pops || []), ...g.cam.filter((x) => !x.slow && x.to > x.from)].reduce((m, f) => m + Math.max(0, Math.min(f.to, c.at + c.dur) - Math.max(f.from, c.at)), 0), 0);
 async function record(p, dir, signal) {
   const all = lines(p); let as; const model = VOICED(p.brief.style);
   // Everything that is still to be read is read together, in one voice and one mood, and cut into its lines afterwards.
@@ -498,7 +534,7 @@ export function report(p) {
   if (to?.aspect && to.aspect !== p.brief.aspect) add(false, `${to.name} expects ${to.aspect}, and this film is ${p.brief.aspect}`);
   return out;
 }
-async function check(p) { p.report = report(p); for (const r of p.report.filter((x) => !x.ok)) say(p, r.text, 'bad'); say(p, p.report.every((r) => r.ok) ? 'Everything checks out' : 'Checked', 'know'); Projects.save(p); if (p.brief.ask && !p.cut) { p.cut = true; return { what: 'cut' }; } }
+async function check(p, signal) { if (signal) await premiere(p, signal); p.report = report(p); for (const r of p.report.filter((x) => !x.ok)) say(p, r.text, 'bad'); say(p, p.report.every((r) => r.ok) ? 'Everything checks out' : 'Checked', 'know'); Projects.save(p); if (p.brief.ask && !p.cut) { p.cut = true; return { what: 'cut' }; } }
 
 async function make(p, signal) {
   say(p, 'Rendering the film'); p.film = await render(p, { ...env, signal, note: (t, part) => note(p, t, part) }); p.film.of = mark(p);
@@ -507,8 +543,8 @@ async function make(p, signal) {
 }
 // What a film was made from, as a short mark. Choices that came with a later version count only when they are used, and
 // what the person asked for before filming doesn't count: it is not in the file.
-const LATER = ['music', 'musicVol', 'musicFile', 'musicName'];
-const marked = (p, brief) => `${timeline(p).dur}:${JSON.stringify([p.script, Object.fromEntries(Object.entries(brief).filter(([k, v]) => !(LATER.includes(k) && v === DEFAULTS[k]))), p.scenes.map((s) => [s.take?.id, s.off])]).split('').reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7)}`;
+const LATER = ['musicVol', 'musicFile', 'musicName'], BEFORE = { music: 'none', sounds: false };
+const marked = (p, brief) => `${timeline(p).dur}:${JSON.stringify([p.script, Object.fromEntries(Object.entries(brief).filter(([k, v]) => !((LATER.includes(k) && v === DEFAULTS[k]) || (k in BEFORE && v === BEFORE[k])))), p.scenes.map((s) => [s.take?.id, s.off])]).split('').reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7)}`;
 export const mark = (p) => marked(p, Object.fromEntries(Object.keys(DEFAULTS).filter((k) => !TOLD.includes(k)).map((k) => [k, p.brief[k]])));
 // Whether the finished file still matches what is on the editing table. Films from before went by the whole brief.
 export const fresh = (p) => { if (!p.film || !p.script) return false; const { deep: _, ...b } = p.brief; return [() => mark(p), () => marked(p, b), () => marked(p, { ...b, deep: false })].some((f) => f() === p.film.of); };
@@ -526,7 +562,7 @@ export function reshoot(id, sceneId, wish, set) {
   }
   job.done = (async () => {
     const cam = await open(p, stop.signal), s = p.scenes[i]; if (!s.at) await cam.go(s.path || p.home || '/'); await film(p, cam, s, p.scenes[i + 1], stop.signal, String(wish || '').slice(0, 600)); if (!s.take) throw new Error(`${s.title} could not be filmed: ${s.stuck}`);
-    p.stage = 'write'; Projects.save(p); const one = await director.write({ app: p.app, brief: { ...p.brief, length: Math.max(20, p.brief.length / p.scenes.length) }, know: p.know, tale: p.tale, scenes: [s], signal: stop.signal }); await proof(p, one, [s], stop.signal); p.script.scenes[i] = one.scenes[0]; p.stage = 'voice'; Projects.save(p); await speak(p, stop.signal); await check(p); p.stage = 'render'; p.state = 'done'; say(p, `${s.title} is ready`, 'done');
+    p.stage = 'write'; Projects.save(p); const one = await director.write({ app: p.app, brief: { ...p.brief, length: Math.max(20, p.brief.length / p.scenes.length) }, know: p.know, tale: p.tale, idea: p.idea, scenes: [s], signal: stop.signal }); tidy(one); await proof(p, one, [s], stop.signal); p.script.scenes[i] = one.scenes[0]; p.stage = 'voice'; Projects.save(p); await speak(p, stop.signal); await check(p); p.stage = 'render'; p.state = 'done'; say(p, `${s.title} is ready`, 'done');
   })().catch((e) => { p.scenes[i] = old; p.script.scenes[i] = words; p.state = 'done'; p.stage = 'render'; if (!stop.signal.aborted) { console.error(e); p.error = { text: e.message, code: e.code }; } }).finally(async () => { job = null; sweep(p); if (!kept(p)) await closeStage(id); Projects.save(p); ring(p, began); if (!closing) next(); });
   return p;
 }

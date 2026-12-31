@@ -56,6 +56,18 @@ Give it a GitHub repo, a project folder, a .zip, a web address or an **.exe**. Y
 
 <br>
 
+## It looks for the film in your app
+
+A tour of the menus is not a video anybody finishes. Before anything is planned, a head writer looks for what is odd, satisfying or hard to believe in your app, and writes **five different ideas** for it: a riddle, a bet, a sceptic who tries it, somebody who needs it done tonight.
+
+- **A viewer who is hard to please picks one.** Every idea gets marks and the moment where that viewer would leave. You see them all, and one click tells the story another way.
+- **It opens in the middle.** The first seconds are the strongest pictures of the film under a question, and the last scene answers it.
+- **It has timing.** Clicks can wait for the word they answer. A long wait is shown whole, but fast. Big words land where they matter, with sound effects and music that goes quiet before the moment it works.
+- **It watches itself.** The finished cut is watched as a stranger would, second by second. Dull lines are written again, and a change that makes it worse is taken back.
+- **It stays true.** A number nobody can see on screen is thrown out, and nothing is said to have worked when it was not filmed.
+
+<br>
+
 ## Change the plan before it is filmed
 
 <img src="docs/promo/story.webp" alt="The storyboard: every click is marked on the screen it happens on, and listed on the right where it can be changed." width="100%">
@@ -73,7 +85,6 @@ Give it a GitHub repo, a project folder, a .zip, a web address or an **.exe**. Y
 - **Put music under it.** Four built-in pieces that are free to use, or a file of your own. It gets quieter by itself while the narrator speaks.
 - **Point the camera.** Pick what is shown up close during a line, or leave it to the automatic camera, which frames whole things and points at what the narrator names.
 - **Take an action out,** move a scene, or record one scene again with a note.
-- **One story per video.** The storyboard starts with a hook and a goal, and each scene follows from the one before.
 - **It checks its own footage.** Each scene is looked at right after it is recorded, and one that ends on an error or misses its point is recorded once more.
 - **No filler.** The script is written after recording, from what was really on screen, and every line is checked against it.
 - **Length is an aim.** Ask for 60 seconds and you get about 60, not a story cut off mid-sentence.

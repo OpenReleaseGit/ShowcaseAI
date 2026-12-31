@@ -23,8 +23,12 @@ export function lively(take, a, b, still = STILL) {
 // A spinner moves too. A long wait keeps its start and its end.
 const trimmed = (spans, most) => { const len = spans.reduce((s, [a, b]) => s + b - a, 0); if (len <= most) return spans; const head = [], tail = []; let h = most * 0.4, t = most * 0.6; for (const [a, b] of spans) { if (h <= 0) break; head.push([a, R(Math.min(b, a + h))]); h -= b - a; } for (const [a, b] of [...spans].reverse()) { if (t <= 0) break; tail.unshift([R(Math.max(a, b - t)), b]); t -= b - a; } return [...head, ...tail]; };
 
+const lasts = (p) => (p.b - p.a) / (p.fast || 1);
 const pieces = (take, s) => {
-  const typing = s.do === 'type' || s.do === 'press', act = s.do === 'wait' ? trimmed(lively(take, s.t0, s.t1), 1100) : s.do === 'open' ? trimmed(lively(take, s.t0, s.t1), 700) : lively(take, s.t0, s.t1), after = trimmed(lively(take, s.t1, s.t2), 1500);
+  const typing = s.do === 'type' || s.do === 'press', all = lively(take, s.t0, s.t1), moves = all.reduce((n, [a, b]) => n + b - a, 0);
+  // Something that runs for a while, such as a bar that fills, is shown whole, but fast.
+  if (s.do === 'wait' && moves > 4000) return [{ a: all[0][0], b: s.t1, fast: Math.max(1, (s.t1 - all[0][0]) / Math.min(6500, 1800 + moves * 0.13)), soft: false }];
+  const act = s.do === 'wait' ? trimmed(lively(take, s.t0, s.t1), 1100) : s.do === 'open' ? trimmed(lively(take, s.t0, s.t1), 700) : lively(take, s.t0, s.t1), after = trimmed(lively(take, s.t1, s.t2), 1500);
   return [...act.map(([a, b]) => ({ a, b, soft: typing })), ...after.map(([a, b]) => ({ a, b, soft: true }))];
 };
 
@@ -87,21 +91,26 @@ export function mentions(line, at, mine = []) {
   }
   return out;
 }
+// A figure in a table means nothing without the row it stands in, so a close-up takes in the whole row.
+const rowOf = (rect, names, [W]) => { if (!rect || rect[3] > 70) return rect; const mid = rect[1] + rect[3] / 2, row = names.filter(([, x, y, w, h]) => h < 80 && w < W * 0.6 && Math.abs(y + h / 2 - mid) < 9 && !(Math.abs(x - rect[0]) < 3 && Math.abs(w - rect[2]) < 3)); return row.length > 1 ? row.map((x) => x.slice(1)).reduce(around, rect) : rect; };
 const placeOf = (step, look) => { const all = step?.seen || [], name = matching(all.map((x) => x[0]), look); return name ? all.find((x) => x[0] === name).slice(1) : null; };
 
 // The whole window is the resting place of the camera. It goes close for four reasons only: something opened on top,
 // something is being typed, one part of the screen changed, or the line that is spoken is about one thing. When the
 // reason is gone it goes back. The pointer is never a reason.
 // The clearest seconds of a take: something opens, or something comes of a click. They open the film.
-function peak(scene) {
-  const t = scene.take, all = t.steps.filter((s) => s.keep && !s.error), best = all.map((s, i) => [(s.moved ? 3 : 0) + (s.popup ? 2 : 0) + (s.result ? 2 : 0) + (s.do === 'type' ? 1 : 0) + (s.shown?.length || 0) * 0.05 + i * 0.1, s]).sort((a, b) => b[0] - a[0])[0]?.[1]; if (!best) return null;
-  const hit = best.do === 'type' ? best.t0 + (best.t1 - best.t0) * 0.4 : best.click || best.t0; return [Math.max(0, hit - 150), Math.max(hit + 300, best.t3 || best.t2)];
+function peak(scene, only) {
+  const t = scene.take, all = t.steps.filter((s) => s.keep && !s.error && (!only || s.n === only)), best = all.map((s, i) => [(s.moved ? 3 : 0) + (s.popup ? 2 : 0) + (s.result ? 2 : 0) + (s.do === 'type' ? 1 : 0) + (s.shown?.length || 0) * 0.05 + i * 0.1, s]).sort((a, b) => b[0] - a[0])[0]?.[1]; if (!best) return null;
+  if (best.do === 'wait') { const from = best.t0 + (best.t1 - best.t0) * 0.15; return [from, Math.max(from + 300, best.t3 || best.t2), null]; } // on its way, but not how it ends
+  const hit = best.do === 'type' ? best.t0 + (best.t1 - best.t0) * 0.4 : best.click || best.t0; return [Math.max(0, hit - 150), Math.max(hit + 300, best.t3 || best.t2), best.moved ? null : best.popup || best.result || (best.do === 'type' ? best.rect : null)];
 }
 // How long the picture of a take runs by itself, in milliseconds. The writer is told, so the words fit the picture.
-export const footage = (take) => R(take.steps.filter((s) => s.keep).flatMap((s) => pieces(take, s)).reduce((n, p) => n + p.b - p.a, 0));
+export const footage = (take) => R(take.steps.filter((s) => s.keep).flatMap((s) => pieces(take, s)).reduce((n, p) => n + lasts(p), 0));
 
+// How long the picture waits after a line, by its mood, and how long large words stay.
+const BREATH = { quick: 110, curious: 260, tense: 620, win: 1000 }, POP = 1500;
 function sceneOf(scene, script, st, { start: begins = true, end: ends = false } = {}) {
-  const { take } = scene, size = take.size, steps = new Map(take.steps.filter((s) => s.keep).map((s) => [s.n, s])), clips = [], voice = [], clicks = [], beats = [], keys = [], acts = [], chase = [], want = [], focus = [];
+  const { take } = scene, size = take.size, steps = new Map(take.steps.filter((s) => s.keep).map((s) => [s.n, s])), clips = [], voice = [], clicks = [], beats = [], keys = [], acts = [], chase = [], want = [], focus = [], pops = [], wins = [];
   let at = 0, src = steps.size ? Math.max(0, Math.min(...[...steps.values()].map((s) => s.t0))) : take.frames.at(-1) || 0, first = true, last = null, open = null;
   const put = (a, b, dur, cut) => { dur = R(dur); if (dur < 1) return; clips.push({ at, dur, a, b, ...(cut ? { cut: true } : {}) }); at += dur; src = b; };
   // Waiting for the words. Where the app was still moving, that goes on; only then does the picture stand.
@@ -111,16 +120,20 @@ function sceneOf(scene, script, st, { start: begins = true, end: ends = false } 
   // Asks the camera to be on something between two moments. The later a wish is made, the more it weighs.
   const aim = (from, to, rect, why) => want.push({ from: R(from), to, rect, why });
   for (const beat of script.beats) {
-    const mine = beat.steps.map((n) => steps.get(n)).filter(Boolean), mute = !beat.say?.trim(), said = mute ? 0 : beat.voice?.dur || Math.max(900, beat.say.split(/\s+/).length * 370), start = at, all = mine.map((s) => pieces(take, s)), long = all.flat().reduce((n, p) => n + p.b - p.a, 0), soft = all.flat().filter((p) => p.soft).reduce((n, p) => n + p.b - p.a, 0), opening = first ? (begins ? st.enter * 700 : 380) : 0;
+    const mood = beat.mood, mine = beat.steps.map((n) => steps.get(n)).filter(Boolean), mute = !beat.say?.trim(), said = mute ? 0 : beat.voice?.dur || Math.max(900, beat.say.split(/\s+/).length * 370), start = at, all = mine.map((s) => pieces(take, s)), length = () => all.flat().reduce((n, p) => n + lasts(p), 0), soft = all.flat().filter((p) => p.soft).reduce((n, p) => n + p.b - p.a, 0), opening = first ? (begins ? st.enter * 700 : 380) : 0;
     // The words wait for the picture: a click that opens something is under way before the line about it begins.
-    const shows = mine[0]?.click && mine[0].do !== 'type' ? opening + all[0].reduce((n, p) => n + clamp(mine[0].click - p.a, 0, p.b - p.a), 0) : 0, lead = R(clamp(shows - 700, first ? 260 : 60, first ? 1100 : 700)), need = mute ? 0 : lead + said + 260; // a line without words is only its picture
+    const pre = mine[0]?.click ? all[0].reduce((n, p) => n + clamp(mine[0].click - p.a, 0, p.b - p.a), 0) : 0, shows = pre && mine[0].do !== 'type' && !beat.cue ? opening + pre : 0, lead = R(clamp(shows - 700, first ? 260 : 60, first ? 1100 : 700)), need = mute ? 0 : lead + said + (BREATH[mood] ?? 260); // a line without words is only its picture
     voice.push({ at: at + lead, dur: said, file: mute ? undefined : beat.voice?.file, gaps: beat.voice?.gaps || [], text: beat.say || '' });
+    // What is shown fast takes the whole line when there is more to say, so its end and the words for it come together.
+    const run = all.flat().find((p) => p.fast > 1); if (run) run.fast = Math.max(1, (run.b - run.a) / (lasts(run) + Math.max(0, need - opening - length()))); const long = length();
     // More picture than words: typing and settling run faster, up to twice, clicks never do. More words than picture: the result stays.
-    const over = long + opening - need, rate = over > 0 && soft ? clamp(soft / Math.max(soft - over, 1), 1, 2) : 1, real = long - soft + soft / rate + opening, spare = Math.max(0, need - real), before = mine.length ? opening + Math.min(spare * 0.12, 300) : spare + opening, each = mine.length ? (spare + opening - before) / mine.length : 0;
+    const over = long + opening - need, rate = over > 0 && soft ? clamp(soft / Math.max(soft - over, 1), 1, mood === 'quick' ? 3 : 2) : 1, real = long - soft + soft / rate + opening, spare = Math.max(0, need - real), before0 = mine.length ? opening + Math.min(spare * 0.12, 300) : spare + opening;
+    // A click that is the answer to its line waits for the word.
+    const cued = beat.cue && !mute && mine[0]?.click && captions(voice.at(-1)).flatMap((c) => c.words).find((w) => flat(w.w) === flat(beat.cue))?.at, before = cued ? clamp(cued - at - pre + 60, before0, before0 + 6000) : before0, each = mine.length ? Math.max(0, spare + opening - before) / mine.length : 0;
     hold(before);
     mine.forEach((s, i) => {
       const from = at, c0 = clips.length; let act = null;
-      for (const p of all[i]) { const k = p.soft ? rate : 1, jump = Math.abs(p.a - src) > 60; if (s.click && act == null && s.click >= p.a && s.click <= p.b) act = at + (s.click - p.a) / k; put(p.a, p.b, (p.b - p.a) / k, jump && last && (last.n !== s.n - 1 || s.do === 'open' || last.t3) && p === all[i][0]); }
+      for (const p of all[i]) { const k = p.fast || (p.soft ? rate : 1), jump = Math.abs(p.a - src) > 60; if (s.click && act == null && s.click >= p.a && s.click <= p.b) act = at + (s.click - p.a) / k; put(p.a, p.b, (p.b - p.a) / k, jump && last && (last.n !== s.n - 1 || s.do === 'open' || last.t3) && p === all[i][0]); }
       if (act != null) clicks.push({ at: R(act), t: s.click });
       // A key lands in the film where the moment it was pressed ended up. One that was cut out is shown with the next picture.
       for (const [t, k, named] of s.keys || []) { const mine = clips.slice(c0), c = mine.find((x) => t >= x.a && t <= x.b) || mine.find((x) => x.a > t) || mine.at(-1); if (c) keys.push({ at: R(c.at + clamp((t - c.a) / Math.max(1, c.b - c.a), 0, 1) * c.dur), k, n: s.n, ...(named ? { named: true } : {}) }); }
@@ -137,12 +150,18 @@ function sceneOf(scene, script, st, { start: begins = true, end: ends = false } 
       last = s; hold(each);
     });
     if (beat.pause > 0) hold(Math.min(8000, beat.pause));
+    // A few large words, where they are said, but never over a click: then they wait for the picture to rest or stay out.
+    if (beat.pop && !mute) {
+      const said1 = captions(voice.at(-1)).flatMap((c) => c.words), key = flat(beat.pop).split(' ')[0], word = said1.find((w) => flat(w.w).split(' ')[0] === key)?.at ?? voice.at(-1).at + said * 0.45, busy = (t) => clicks.some((c) => c.at > t - 250 && c.at < t + POP) || clips.some((c) => c.cut && c.at > t && c.at < t + POP), rest = clips.find((c) => c.a === c.b && c.dur > 700 && c.at + c.dur > word + 700 && c.at < word + 1800), t = rest ? Math.max(word, rest.at) : word;
+      if (!busy(t) && t + POP * 0.7 < at && !(pops.at(-1) && t - pops.at(-1).at < 7000)) pops.push({ at: R(t), to: R(Math.min(at, t + POP)), text: beat.pop });
+    }
+    if (mood === 'win') wins.push(R(acts.slice(acts.length - mine.length).findLast((x) => x.s.click || x.s.moved || x.s.popup)?.hit ?? start));
     beats.push({ at: start, dur: at - start }); first = false;
     // What the line is about. A name that is spoken is pointed at when it is spoken; what the writer asked for is there from
     // the start of the line, or once a step has brought it up. When the screen changes under it, it is over.
     if (beat.look === '*') aim(start, at, null, 'line');
     else if (!mute) {
-      const line = { at: start + lead, dur: said, gaps: beat.voice?.gaps || [], text: beat.say }, now = acts.slice(acts.length - mine.length), said0 = mentions(line, seenAt, mine.map((s) => s.rect).filter(Boolean));
+      const line = { at: start + lead, dur: said, gaps: beat.voice?.gaps || [], text: beat.say }, now = acts.slice(acts.length - mine.length), said0 = mentions(line, seenAt, mine.map((s) => s.rect).filter(Boolean)).filter((m) => flat(m.name) !== st.name);
       if (beat.look) {
         const prior = acts.at(-mine.length - 1)?.s || [...steps.values()][0], had = mine.length ? null : placeOf(prior, beat.look), k = mine.findIndex((s) => placeOf(s, beat.look)), rect = had || (k >= 0 ? placeOf(mine.at(-1), beat.look) || placeOf(mine[k], beat.look) : null);
         if (rect && !said0.some((m) => String(m.rect) === String(rect))) said0.push({ at: had ? start + lead : Math.max(start + lead, now[k].hit + 500), rect });
@@ -166,7 +185,7 @@ function sceneOf(scene, script, st, { start: begins = true, end: ends = false } 
   const pop = (l) => l.why === 'popup' || l.why === 'part', around0 = (l) => { const all = seenAt(l.from + 900), p = pop(l) && want.find((w) => w.why === 'popup' && w.from <= l.from + 900 && w.to > l.from)?.rect; return p ? all.filter(([, x, y, w, h]) => x >= p[0] - 2 && y >= p[1] - 2 && x + w <= p[0] + p[2] + 2 && y + h <= p[1] + p[3] + 2) : all; };
   // A word that is spoken gets a gentle lean, with what belongs to it still in view; the frame around it does the pointing.
   const [FW, FH] = st.frame, sat = seatOf(FW, FH, size, 0, st.low), wide = [FW / sat.w, FH / sat.h];
-  const see = (l) => (l.view ||= frameOn(l.rect, size, 1 + (st.zoom - 1) * (l.why === 'line' || l.why === 'part' ? 0.5 : l.why === 'typing' ? 0.7 : 1), around0(l), l.why === 'popup' ? 1.4 : 1, wide));
+  const see = (l) => (l.view ||= frameOn(/^(line|show|part)$/.test(l.why) ? rowOf(l.rect, around0(l), size) : l.rect, size, 1 + (st.zoom - 1) * (l.why === 'line' || l.why === 'part' ? 0.5 : l.why === 'typing' ? 0.7 : 1), around0(l), l.why === 'popup' ? 1.4 : 1, wide));
   // Nothing is ever clicked outside the picture.
   for (const { hit, from, s } of acts) { if (!s.rect || !s.click) continue; const sh = shots.find((x) => x.from <= hit && x.to > hit); if (!sh?.rect || holds(see(sh), s.rect, size)) continue; const both = around(sh.rect, s.rect); if (viewOf(both, size, st.zoom).z >= 1.2) { sh.rect = both; sh.view = null; } else { const i = shots.indexOf(sh), cut = Math.max(sh.from, from - 200), rest = { ...sh, from: R(hit + 500) }; sh.to = cut; shots.splice(i + 1, 0, { from: cut, to: Math.min(rest.to, R(hit + 500)), rect: null }, ...(rest.to - rest.from > 1500 ? [rest] : [])); if (sh.to - sh.from < 1100) shots.splice(i, 1); } }
   const cam = [{ from: 0, to: 0, ...viewOf(null, size) }];
@@ -184,7 +203,7 @@ function sceneOf(scene, script, st, { start: begins = true, end: ends = false } 
     const z = a.z * (1 + Math.min(st.drift, (end - from) * 0.000009)); cam.splice(i + 1, 0, { from: R(from), to: R(end), slow: true, z, x: a.x, y: a.y });
   }
   keys.sort((a, b) => a.at - b.at);
-  return { kind: 'scene', id: scene.id, title: script.title, size, clips, cam, voice, clicks, keys, beats, acts: acts.map(({ from, hit, s }) => ({ at: R(from), hit: R(hit), n: s.n })), chase: st.follow ? chase : [], focus: st.follow ? focus : [], dur: at };
+  return { kind: 'scene', id: scene.id, title: script.title, size, clips, cam, voice, clicks, keys, beats, acts: acts.map(({ from, hit, s }) => ({ at: R(from), hit: R(hit), n: s.n })), chase: st.follow ? chase : [], focus: st.follow ? focus.filter((f) => !pops.some((q) => f.from < q.to && f.to > q.at)) : [], pops, wins, dur: at };
 }
 
 // Which moment of the take is on screen at t, and the clip it belongs to.
@@ -239,17 +258,23 @@ export function captions(line) {
 
 const spokenFor = (say, v) => v?.dur || (say ? Math.max(900, say.split(/\s+/).length * 370) : 0);
 // What the title shows beside the name: a second or so of the best moment of each scene, then the screen the film begins on.
-function reelOf(shot, dur) {
-  const first = shot[0], end = { shot: first.id, take: first.take.id, a: 0, b: 0 }, room = dur - 1000, best = shot.map((s) => [s, peak(s)]).filter((x) => x[1]); if (shot.length < 2 || room < 1600) return [{ ...end, at: 0, dur }];
-  const n = Math.min(best.length, Math.floor(room / 1150)), each = R(room / n), pick = Array.from({ length: n }, (_, i) => best[Math.floor(((i + 0.5) * best.length) / n)]);
-  return [...pick.map(([s, [a, b]], i) => ({ shot: s.id, take: s.take.id, a, b: Math.min(b, a + each), at: i * each, dur: each })), { ...end, at: n * each, dur: dur - n * each }];
+// show: the steps the writer wants seen under the first words, such as "3.2".
+function reelOf(shot, dur, cold, all = [], show = []) {
+  const first = shot[0], end = { shot: first.id, take: first.take.id, a: 0, b: 0 }, room = cold || dur - 1000, best = shot.map((s) => [s, peak(s)]).filter((x) => x[1]); if ((shot.length < 2 && !cold) || room < 1600 || !best.length) return [{ ...end, at: 0, dur }];
+  let pick = []; for (const x of cold ? show : []) { const [i, n] = String(x).split('.').map(Number), s = all[i - 1], at = shot.includes(s) && peak(s, n); if (at) pick.push([s, at]); }
+  if (!pick.length) { const n = Math.min(best.length, cold ? 3 : 9, Math.floor(room / 1150)); pick = Array.from({ length: n }, (_, i) => best[Math.floor(((i + 0.5) * best.length) / n)]); if (cold && n > 1) pick.unshift(pick.pop()); } // the strongest is promised first
+  pick = pick.slice(0, Math.max(1, Math.floor(room / 1150))); const share = (i) => (cold && !i && pick.length > 1 ? 1.7 : 1), sum = pick.reduce((n, _, i) => n + share(i), 0); let at = 0;
+  return [...pick.map(([s, [a, b, rect]], i) => { const each = i + 1 < pick.length ? R((room * share(i)) / sum) : R(room) - at, r = { shot: s.id, take: s.take.id, a, b: Math.min(b, a + each), at, dur: each, ...(cold ? { v: Object.values(frameOn(rect, s.take.size, 1.55)).map((x) => R(x * 100) / 100) } : {}) }; at += each; return r; }), { ...end, at, dur: dur - at }];
 }
-export const GROW = 780, STAY = 420;
+export const GROW = 780, STAY = 420, SET = 760; // the last: how long the window takes to make room for the title
+const TITLE = 2100;
 // The whole film: segments that can each be drawn on their own, one after the other.
 export function timeline(p) {
-  const st = cameraOf(p.brief), s = p.script, out = [], all = p.scenes || [], live = all.filter((x, i) => x.take?.frames?.length && !x.off && s?.scenes[i]), shot = live.length ? live : all.filter((x) => x.take?.frames?.length); if (!s || !shot.length) return { dur: 0, segs: [], cues: [] };
+  const st = { ...cameraOf(p.brief), name: flat(p.name) }, s = p.script, out = [], all = p.scenes || [], live = all.filter((x, i) => x.take?.frames?.length && !x.off && s?.scenes[i]), shot = live.length ? live : all.filter((x) => x.take?.frames?.length); if (!s || !shot.length) return { dur: 0, segs: [], cues: [] };
   const own = st.trans === 'auto', card = (kind, c, least, lead) => { const said = spokenFor(c.say, c.voice); return { kind, id: kind, title: c.title || '', line: c.line || '', dur: Math.max(least, lead + said + (kind === 'close' ? 1300 : 320)), voice: c.say ? [{ at: lead, dur: said, file: c.voice?.file, gaps: c.voice?.gaps || [], text: c.say }] : [], clicks: [] }; };
-  if (s.open) { const c = card('open', s.open, 2400, 420); out.push({ ...c, shot: shot[0].id, reel: reelOf(shot, c.dur) }); }
+  // The film starts in the middle of it: the first words over its best moments, and only then the title.
+  if (s.open?.cold && s.open.say && own) { const said = spokenFor(s.open.say, s.open.voice), cold = R(220 + said + 240), c = { ...card('open', s.open, 0, 220), dur: cold + TITLE }; out.push({ ...c, cold, shot: shot[0].id, reel: reelOf(shot, c.dur, cold, all, s.open.show) }); }
+  else if (s.open) { const c = card('open', s.open, 2400, 420); out.push({ ...c, shot: shot[0].id, reel: reelOf(shot, c.dur) }); }
   live.forEach((scene, i) => out.push(sceneOf(scene, s.scenes[all.indexOf(scene)], st, { start: !i || !own, end: own && !!s.close && i === live.length - 1 })));
   if (s.close) out.push({ ...card('close', s.close, 2600, 420), shot: shot.at(-1).id });
   // The window is one thing for the whole film: it comes forward from beside the title, stays while one scene melts into
@@ -260,8 +285,21 @@ export function timeline(p) {
     if (g.trans === 'stay') g.enter = STAY; else if (g.trans === 'grow') g.enter = GROW;
     if (/^(stay|grow)$/.test(g.trans || '')) { was.stays = true; if (was.kind === 'scene') { const { take } = all.find((x) => x.id === was.id), v = camAt(was, was.dur); g.was = [take.id, sourceAt(was, was.dur).t, v.x, v.y, v.z, was.title].map((x) => (typeof x === 'number' ? Math.round(x * 100) / 100 : x)); } else g.was = [was.dur]; }
   });
-  const cues = out.flatMap((g) => g.voice.flatMap((v) => captions(v).map((c) => ({ at: g.at + c.at, end: g.at + c.end, words: c.words.map((w) => ({ w: w.w, at: g.at + w.at })) }))));
-  return { dur: at, segs: out, cues, clicks: out.flatMap((g) => g.clicks.map((c) => g.at + c.at)), keys: out.flatMap((g) => (g.keys || []).map((k) => g.at + k.at)), lines: out.flatMap((g) => g.voice.map((v) => ({ ...v, at: g.at + v.at }))) };
+  const fx = soundsOf(out), cues = out.flatMap((g) => g.voice.flatMap((v) => captions(v).map((c) => ({ at: g.at + c.at, end: g.at + c.end, words: c.words.map((w) => ({ w: w.w, at: g.at + w.at })) }))));
+  return { dur: at, segs: out, cues, fx, clicks: out.flatMap((g) => g.clicks.map((c) => g.at + c.at)), keys: out.flatMap((g) => (g.keys || []).map((k) => g.at + k.at)), lines: out.flatMap((g) => g.voice.map((v) => ({ ...v, at: g.at + v.at }))) };
+}
+
+// Where a sound belongs: the window moving, a title landing, large words, and the moment it all worked. Few, so each one counts.
+function soundsOf(segs) {
+  const out = [], add = (at, k, g = 1) => out.push({ at: R(at), k, g }), wins = segs.flatMap((g) => (g.wins || []).map((t) => g.at + t));
+  for (const [i, g] of segs.entries()) {
+    if (g.kind === 'open' && g.cold) { g.reel.forEach((r, k) => { if (r.b > r.a) add(g.at + r.at, k ? 'cut' : 'thud', k ? 0.8 : 0.7); }); add(g.at + g.cold, 'air'); add(g.at + g.cold + 330, 'thud'); }
+    else if (g.kind === 'open') add(g.at + 260, 'thud', 0.6);
+    else if (i) add(g.at, 'air', g.trans === 'stay' ? 0.45 : 0.8);
+    for (const p of g.pops || []) add(g.at + p.at, /\d/.test(p.text) ? 'count' : 'pop');
+  }
+  // Only the last one gets the run-up: it is what the film was waiting for.
+  wins.forEach((t, i) => { if (i === wins.length - 1 && t > 1500) add(t - 1300, 'rise'); add(t, 'chime', i === wins.length - 1 ? 1 : 0.6); }); return out.sort((a, b) => a.at - b.at);
 }
 
 // How loud the music is over the film, as points of [ms, share]. It steps back before a line starts, comes up again when
@@ -273,8 +311,10 @@ export const musicGain = (v) => (v / 100) ** 1.5 * 0.85;
 export function swell(tl) {
   const dur = tl.dur, said = []; for (const l of [...(tl.lines || [])].sort((a, b) => a.at - b.at)) { if (!(l.dur > 0)) continue; const p = said.at(-1); if (p && l.at - p[1] < DOWN + UP + 500) p[1] = Math.max(p[1], l.at + l.dur); else said.push([l.at, l.at + l.dur]); }
   const duck = [[-1e6, 1]]; for (const [a, b] of said) duck.push([a - DOWN, 1], [a, LOW], [b, LOW], [b + UP, 1]); duck.push([1e9, 1]);
-  const end = Math.max(0, dur - 1800), marks = [...new Set([0, Math.min(500, dur), end, dur, ...duck.map((x) => x[0])])].filter((t) => t >= 0 && t <= dur).sort((a, b) => a - b);
-  return marks.map((t) => [t, along(duck, t) * clamp(t / 500, 0, 1) * clamp((dur - t) / Math.max(1, dur - end), 0, 1)]);
+  // It holds its breath just before the moment the film was waiting for, and comes back with it.
+  const win = tl.fx?.find((x) => x.k === 'rise')?.at, drop = win == null ? [[0, 1]] : [[-1e6, 1], [win, 1], [win + 450, 0.12], [win + 1240, 0.12], [win + 1330, 1.5], [win + 3200, 1], [1e9, 1]];
+  const end = Math.max(0, dur - 1800), marks = [...new Set([0, Math.min(500, dur), end, dur, ...duck.map((x) => x[0]), ...drop.map((x) => x[0])])].filter((t) => t >= 0 && t <= dur).sort((a, b) => a - b);
+  return marks.map((t) => [t, along(duck, t) * along(drop, t) * clamp(t / 500, 0, 1) * clamp((dur - t) / Math.max(1, dur - end), 0, 1)]);
 }
 
 const stamp = (ms, sep = ',') => { const n = (x, l = 2) => String(Math.floor(x)).padStart(l, '0'); return `${n(ms / 36e5)}:${n((ms / 6e4) % 60)}:${n((ms / 1000) % 60)}${sep}${n(ms % 1000, 3)}`; };

@@ -2,6 +2,7 @@
 // to them and nothing has to be downloaded. Each one loops without a seam.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tuneOf } from '../shared/options.js';
 import { writeWav } from '../shared/wave.js';
 import { start } from './ffmpeg.mjs';
 import { assetsOf } from './files.mjs';
@@ -66,7 +67,7 @@ export async function piece(name) {
 }
 // What plays under a film, as two channels at 48 kHz, or nothing.
 export async function bed(p, seconds) {
-  const b = p.brief; if (!b.music || b.music === 'none' || !b.musicVol) return null; const file = b.music === 'own' ? b.musicFile && join(assetsOf(p.id), b.musicFile) : await piece(b.music); if (!file || !existsSync(file)) return null;
+  const b = p.brief, tune = tuneOf(b, p.idea); if (!tune || tune === 'none' || !b.musicVol) return null; const file = tune === 'own' ? b.musicFile && join(assetsOf(p.id), b.musicFile) : await piece(tune); if (!file || !existsSync(file)) return null;
   const { p: run, done } = start(['-i', file, '-t', String(Math.ceil(seconds) + 1), '-ac', '2', '-ar', String(RATE), '-f', 'f32le', 'pipe:1']), parts = []; run.stdout.on('data', (d) => parts.push(d)); run.stdin.end(); await done;
   const buf = Buffer.concat(parts), n = buf.length >> 3, L = new Float32Array(n), R = new Float32Array(n); for (let i = 0; i < n; i++) { L[i] = buf.readFloatLE(i * 8); R[i] = buf.readFloatLE(i * 8 + 4); } return n ? [L, R] : null;
 }

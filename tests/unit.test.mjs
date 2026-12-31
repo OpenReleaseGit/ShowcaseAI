@@ -34,7 +34,7 @@ test('every step belongs to one line, in order', () => {
   const steps = [1, 2, 3, 4].map((n) => ({ n })), b = beatsOf([{ say: 'one', steps: [2] }, { say: '', steps: [9] }, { say: 'two', steps: [4, 3] }, { say: 'three', steps: [] }], steps, 0);
   assert.deepEqual(b.map((x) => x.say), ['one', 'two', 'three']); assert.deepEqual(b.flatMap((x) => x.steps), [1, 2, 3, 4]); assert.deepEqual(b[0].steps, [1, 2]); assert.throws(() => beatsOf([{ say: '' }], steps, 0));
 });
-test('choices are cleaned', () => { const b = cleanBrief({ style: 'nope', length: '120', size: 2160, fps: 59, captions: false, evil: 1, context: 'x'.repeat(9999) }); assert.deepEqual([b.style, b.length, b.size, b.fps, b.captions, b.context.length, b.evil], ['professional', 120, 2160, 60, false, 8000, undefined]); });
+test('choices are cleaned', () => { const b = cleanBrief({ style: 'nope', length: '120', size: 2160, fps: 59, captions: false, evil: 1, context: 'x'.repeat(9999) }); assert.deepEqual([b.style, b.length, b.size, b.fps, b.captions, b.context.length, b.evil], ['youtube', 120, 2160, 60, false, 8000, undefined]); });
 test('pronunciation', () => { assert.equal(spoken('SQLite and SQLiteX, sqlite.', 'SQLite = sequel light\n=\nA='), 'sequel light and SQLiteX, sequel light.'); });
 
 const take = { id: 'aaaaaaaaaaaa', size: [1440, 810], frames: [0, 40, 80, 900, 940, 6000, 6040, 6900], cursor: [[0, 800, 500], [60, 700, 400], [880, 300, 200], [7000, 300, 200]], steps: [{ n: 1, do: 'click', keep: true, t0: 0, click: 900, t1: 960, t2: 1500, rect: [280, 180, 90, 40], result: [200, 160, 300, 200] }, { n: 2, do: 'wait', keep: false, t0: 1500, t1: 5900, t2: 6000 }, { n: 3, do: 'click', keep: true, t0: 6000, click: 6900, t1: 6950, t2: 7000, rect: [900, 600, 100, 40] }] };
@@ -145,7 +145,7 @@ test('lines come and go without losing footage', async () => {
 test('music makes room for the narrator', () => {
   const at = (pts, t) => Math.round(along(pts, t) * 100) / 100, pts = swell({ dur: 20000, lines: [{ at: 3000, dur: 2000 }, { at: 5600, dur: 1400 }, { at: 12000, dur: 1000 }] });
   assert.deepEqual([0, 1500, 3000, 5300, 7000, 9000, 12500, 16000, 20000].map((t) => at(pts, t)), [0, 1, 0.3, 0.3, 0.3, 1, 0.3, 1, 0]); assert.ok(pts.every((x, i) => !i || x[0] > pts[i - 1][0]));
-  assert.ok(swell({ dur: 900, lines: [{ at: 0, dur: 900 }] }).every(([, k]) => k >= 0 && k <= 1)); assert.deepEqual([cleanBrief({ music: 'own', musicFile: '../x.mp3', musicVol: 900 }).musicFile, cleanBrief({ musicVol: 900 }).musicVol, cleanBrief({ music: 'x' }).music], ['', 100, 'none']);
+  assert.ok(swell({ dur: 900, lines: [{ at: 0, dur: 900 }] }).every(([, k]) => k >= 0 && k <= 1)); assert.deepEqual([cleanBrief({ music: 'own', musicFile: '../x.mp3', musicVol: 900 }).musicFile, cleanBrief({ musicVol: 900 }).musicVol, cleanBrief({ music: 'x' }).music], ['', 100, 'auto']);
 });
 test('files the person hands over are checked', async () => {
   const { keepImage, adopt, assetsOf, unzip, INBOX } = await import('../server/files.mjs'), { existsSync, readFileSync } = await import('node:fs'), { deflateRawSync } = await import('node:zlib');
@@ -216,4 +216,32 @@ test('lines read in one go are cut apart where they belong', async () => {
   let at = 0; const say = (s, hz) => { for (let i = 0; i < s * rate; i++) d[Math.round(at * rate) + i] = 0.3 * Math.sin((i / rate) * 2 * Math.PI * hz) + 0.1 * Math.sin((i / rate) * 6 * Math.PI * hz); at += s; }; say(1, 200); at += quiet; say(2.2, 200); at += quiet; say(2, 200); at += quiet; say(0.9, 200);
   const cut = apportion({ rate, data: d }, lines); assert.deepEqual(cut.map((c, i) => Math.abs(c.data.length / rate - parts[i] - quiet) < 0.45), [true, true, true]); assert.equal(apportion({ rate, data: d }, ['a', 'b', 'c', 'd', 'e', 'f']), null);
   const v = voiceprint(cut[1]); assert.ok(Math.abs(v.pitch - 200) < 4); at = 0; d.fill(0); say(4, 300); assert.ok(apart(v, voiceprint({ rate, data: d })) > 1); assert.equal(aloud('4.8 MB/s of 1080p, 726 MB'), '4.8 megabytes per second of ten eighty p, 726 megabytes');
+});
+
+// ---------- The part that thinks about the viewer ----------
+test('nothing is counted that nobody can see', async () => {
+  const { invented, unfair, popOf } = await import('../server/director.mjs'), known = new Set(['13', '4.8']);
+  assert.equal(invented('It has 13 seeds and four friends', known), undefined); assert.equal(invented('10,000 people use it', known), '10000'); assert.equal(invented('Three of 7', known), undefined);
+  assert.match(unfair('Used by 500 teams', null, known), /500/); assert.equal(unfair('A dot that is a film', null, known), '');
+  assert.equal(popOf('13 seeds.', known), '13 seeds'); assert.equal(popOf('99 seeds', known), ''); assert.equal(popOf('far too many words to read at once', known), '');
+});
+const told = (open = {}, beats = [{}, {}]) => { const p = film('youtube'); Object.assign(p.script.open, { cold: true, ...open }); beats.forEach((b, i) => Object.assign(p.script.scenes[0].beats[i], b)); return p; };
+test('a film begins in the middle, with sound, and ends on the result', () => {
+  const tl = timeline(told({}, [{ mood: 'quick' }, { mood: 'win', pop: 'pick one' }])), [open, g] = tl.segs; assert.ok(open.cold > 1200 && open.dur > open.cold && open.reel[0].b > open.reel[0].a && open.reel[0].v.length === 3);
+  let at = 0; for (const r of open.reel) { assert.equal(r.at, at); assert.ok(r.dur > 0); at += r.dur; } assert.equal(at, open.dur, 'the opening has no hole');
+  assert.equal(g.wins.length, 1); assert.ok(tl.fx.length > 2 && tl.fx.every((x, i) => x.at >= 0 && x.at <= tl.dur && (!i || x.at >= tl.fx[i - 1].at)));
+  assert.deepEqual(timeline(film('youtube')).segs[0].cold, undefined);
+});
+test('a click that is the answer waits for its word', () => {
+  const p = told({}, [{ cue: 'opens' }]), g = timeline(p).segs[1], word = captions(g.voice[0]).flatMap((c) => c.words).find((w) => w.w === 'opens.' || w.w === 'opens'); assert.ok(word && Math.abs(g.clicks[0].at - word.at) < 400, `${g.clicks[0].at} against ${word?.at}`);
+  const q = timeline(told()).segs[1]; assert.ok(g.clicks[0].at > q.clicks[0].at + 500);
+});
+test('what takes long is shown whole, but fast', () => {
+  const p = told(), t = (p.scenes[0].take = structuredClone(take)); t.steps[2] = { n: 3, do: 'wait', keep: true, t0: 6000, t1: 36000, t2: 36200 }; t.frames = [...t.frames.filter((x) => x < 6000), ...Array.from({ length: 300 }, (_, i) => 6000 + i * 100), 36000];
+  const g = timeline(p).segs[1], c = g.clips.find((x) => x.b - x.a > 20000); assert.ok(c && c.dur < 7000 && c.dur > 2000, JSON.stringify(g.clips));
+});
+test('the sounds are whole', async () => { const { SOUNDS, sound } = await import('../shared/sound.js'); for (const n of Object.keys(SOUNDS).length ? (Array.isArray(SOUNDS) ? SOUNDS : Object.keys(SOUNDS)) : []) { const s = sound(n, 24000); assert.ok(s.length > 500 && s.every((v) => Number.isFinite(v) && Math.abs(v) <= 1), n); assert.ok(Math.abs(s.at(-1)) < 0.02, `${n} ends quietly`); } });
+test('waiting ends when it is seen, and says so when it is not', async () => {
+  const { Recorder } = await import('../server/recorder.mjs'); if (!Recorder) return; const r = Object.create(Recorder.prototype), say = async (words, s) => { const rec = {}; Object.assign(r, { view: [1440, 810], at: Date.now(), look: async () => ({ items: words.map((name) => ({ role: 'text', name })) }) }); await r.until(s, rec); return rec.met; };
+  assert.equal(await say(['All Done'], { for: 'done' }), 'words'); assert.equal(await say(['Busy'], { for: 'done', seconds: 0.6 }), 'no');
 });

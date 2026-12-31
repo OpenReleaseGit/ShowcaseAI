@@ -4,6 +4,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fitIn } from '../shared/timeline.js';
+import { read } from './reader.mjs';
 
 export const VIEW = [1440, 810];
 export const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -80,6 +81,22 @@ export class Recorder {
       this.mouse = [X, Y]; this.take?.cursor.push([Date.now(), ...this.spot(X, Y)]); await this.point(X, Y); if (p >= 1) return; await pause(9);
     }
   }
+  // Words that a page paints by itself, such as on a map or a chart, are only in the picture. They are read off it.
+  async painted(l) {
+    const all = l.items.filter((x) => x.role === 'canvas' && x.rect && x.rect[2] * x.rect[3] > this.view[0] * this.view[1] * 0.08); if (this.native || this.unread || !all.length || !this.last) return [];
+    try { return (await read(this.last, this.view[0])).filter(([n, x, y, w, h]) => /[\p{L}\p{N}]{2}|\d/u.test(n) && all.some(({ rect: r }) => x + w / 2 > r[0] && x + w / 2 < r[0] + r[2] && y + h / 2 > r[1] && y + h / 2 < r[1] + r[3])); } catch (e) { this.unread = true; console.error('sight:', e.message); return []; }
+  }
+  // Waits for words, or for what is moving to come to an end, such as a bar that fills up. Whether that was really seen is
+  // written down: nobody may later say that something finished when it did not.
+  async until(s, rec) {
+    const from = Date.now(), most = Math.min(90, +s.seconds || (s.for && s.planned && !this.quick ? 40 : 8)) * 1000, want = String(s.for || '').toLowerCase(); if (want) rec.for = s.for; let next = from + 3000, ink = false;
+    for (;;) {
+      this.signal?.throwIfAborted(); const gone = Date.now() - from; if (want && (await this.look()).items.some((x) => x.name.toLowerCase().includes(want))) { rec.met = 'words'; break; }
+      if (want && !ink && Date.now() > next) { next = Infinity; this.painted(await this.look()).then((all) => { ink = all.some(([n]) => n.toLowerCase().includes(want)); next = Date.now() + 5000; }, () => {}); } if (ink) { rec.met = 'words'; break; }
+      if (want && gone > 5000 && Date.now() - this.at > 4000) { rec.met = 'rest'; break; } if (gone >= most) { if (want) rec.met = 'no'; break; } await pause(300);
+    }
+    rec.waited = Date.now() - from;
+  }
   async lives(most = 3200) {
     const seen = async (ms) => { const n = this.take?.frames.length || 0; await pause(ms); return (this.take?.frames.length || 0) - n; }; if (Date.now() - this.at > 700 || (await seen(500)) < 4) return false;
     for (const end = Date.now() + most - 500; Date.now() < end;) { this.signal?.throwIfAborted(); if (!(await seen(400))) break; } return true;
@@ -93,14 +110,14 @@ export class Recorder {
     try { await this.perform(s, rec); }
     catch (e) { this.signal?.throwIfAborted(); rec.t1 = Date.now(); rec.keep = false; rec.error = /Target|closed|crash|Session/i.test(e.message) && !/dialog/i.test(e.message) ? 'The window closed.' : e.message.split('\n')[0]; }
     if (rec.rect) rec.rect = this.place(rec.rect); const now = await this.look().catch(() => was); this.sized(now.size, rec.click || rec.t0); rec.t2 = Date.now(); rec.to = print(now); rec.moved = pathOf(now.url) !== pathOf(was.url);
-    rec.shown = [...new Set(wordsOf(now).filter((w) => !before.has(w)))].slice(0, 24); if (now.popup) rec.popup = this.place(now.popup.rect); else if (was.popup) rec.shut = true;
+    rec.shown = [...new Set(wordsOf(now).filter((w) => !before.has(w)))].slice(0, 24); { const left = new Set(wordsOf(now)); rec.gone = [...before].filter((w) => !left.has(w)).length; } if (now.popup) rec.popup = this.place(now.popup.rect); else if (was.popup) rec.shut = true;
     if (!rec.moved) { const c = await this.changed().catch(() => null); if (c && c.w > 0 && c.h > 0) rec.result = this.place(box(c, this.win || this.view)); }
     // Which way a switch went, and how the switches on the screen stand now. Whoever writes about it has to know.
     const after = used?.sw && now.items.find((x) => x.sw && x.name === used.name && x.role === used.role); if (after && after.sw !== used.sw) rec.turned = after.sw; const flags = now.items.filter((x) => x.sw && !x.off && x.name).slice(0, 14).map((x) => [x.name.slice(0, 60), x.sw]); if (flags.length) rec.flags = flags;
     // The picture can change a lot without a word changing, such as a photo that opens.
     if (seen0 && this.last && Math.abs(this.last.length / seen0.length - 1) > 0.03) rec.drawn = true;
     // Where the words are, so the camera can go to what the narrator talks about.
-    rec.seen = regions(now).map(([n, ...r]) => [n, ...this.place(r)]); if (had) rec.had = had;
+    rec.seen = regions(now).map(([n, ...r]) => [n, ...this.place(r)]); if (!this.quick && rec.keep) { const ink = await this.painted(now), was0 = new Set(this.ink); this.ink = ink.map((x) => x[0]); rec.shown.push(...[...new Set(this.ink)].filter((w) => !was0.has(w) && !before.has(w)).slice(0, 14)); rec.seen.push(...ink.map(([n, ...r]) => [n, ...this.place(r)])); } if (had) rec.had = had;
     // Something is still moving, such as a download or an animation: a few seconds more of it, so that the film has a living
     // picture to talk over instead of a frozen one.
     if (k && !k.off && !this.quick && !rec.error && rec.keep && (await this.lives())) rec.t3 = Date.now(); this.rest(true); k?.steps.push(rec); this.lastStep = rec; return rec;

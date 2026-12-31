@@ -59,7 +59,7 @@ export async function copy(id, { preset, again, name }) {
   const fresh = !!again && String(viewportOf(brief)) !== String(viewportOf(p.brief)), n = Projects.create({ source: p.source, brief }), from = dirOf(p.id), to = dirOf(n.id);
   try { for (const d of ['voice', 'asset', 'map', ...(fresh ? [] : ['take'])]) if (existsSync(join(from, d))) await cp(join(from, d), join(to, d), { recursive: true }); }
   catch (e) { Projects.remove(n.id); throw new Error(`The copy could not be made. ${/ENOSPC/.test(e.message) ? 'The disk is full.' : e.message}`, { cause: e }); }
-  for (const k of ['scenes', 'script', 'app', 'atlas', 'know', 'home', 'front', 'still', 'report', 'fitted']) if (x[k] !== undefined) n[k] = x[k];
+  for (const k of ['scenes', 'script', 'app', 'atlas', 'know', 'idea', 'ideas', 'watch', 'seen', 'home', 'front', 'still', 'report', 'fitted']) if (x[k] !== undefined) n[k] = x[k];
   // Much less time to fill: the words are brought closer to it and recorded before anything else.
   const less = !fresh && brief.length < p.brief.length * 0.8;
   Object.assign(n, { name: String(name || p.name).replace(/\s+/g, ' ').trim().slice(0, 60) || p.name, named: true, log: [], error: null, ask: null, ...(less ? { fitted: false, cut: false, stage: 'voice', state: 'stopped' } : { cut: true, stage: 'render', state: 'done' }) });
