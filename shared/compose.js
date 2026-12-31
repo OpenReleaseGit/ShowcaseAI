@@ -2,7 +2,7 @@
 // while editing is what is exported. Sizes are fractions of the frame, so 1080p and 4K look the same, and a tall frame
 // gets type as big as a wide one of the same area.
 import { BACKDROPS, SCALES } from './options.js';
-import { cursorAt, frameAt, sourceAt, viewAt } from './timeline.js';
+import { GROW, cursorAt, fitIn, frameAt, seatOf, sourceAt, viewAt, winAt } from './timeline.js';
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const out = (p) => 1 - (1 - clamp(p)) ** 4, inn = (p) => clamp(p) ** 3;
@@ -24,6 +24,10 @@ export function paint(colors) {
   const c = colors?.accent || null, [h, s0, l0] = c ? toHsl(c) : [220, 0.08, 0.2], dull = !c || s0 < 0.18, warm = h > 38 && h < 75, s = dull ? 0.07 : clamp(s0, 0.35, 0.82);
   // Yellow gone dark is mud, so it stays bright and the type on it goes dark instead.
   if (warm && !dull) return { base: hsl(h, clamp(s0, 0.7, 0.95), 0.58), shape: hsl(h, clamp(s0, 0.7, 0.95), 0.64), deep: hsl(h - 4, 0.8, 0.5), ink: '#14161a', soft: 'rgba(20,22,26,.68)', mark: '#14161a' };
+  // A dark app on a loud colour is hard to look at for minutes. It gets a deep, quiet tone of its own colour, light enough for
+  // its edge to show.
+  const night = colors?.ground && 0.2126 * colors.ground[0] + 0.7152 * colors.ground[1] + 0.0722 * colors.ground[2] < 70;
+  if (night && !dull) { const q = clamp(s0 * 0.55, 0.28, 0.46); return { base: hsl(h, q, 0.2), shape: hsl(h, q, 0.25), deep: hsl(h, q, 0.15), ink: '#ffffff', soft: 'rgba(255,255,255,.74)', mark: hsl(h, clamp(s0, 0.5, 0.95), 0.78) }; }
   // Green and cyan look lighter than blue at the same lightness, so it goes down until white type reads on the lightest part.
   let l = dull ? 0.15 : clamp(l0 * 0.72, 0.24, 0.4); while (l > 0.12 && glow(h, s, l + 0.045) > 0.2) l -= 0.01;
   return { base: hsl(h, s, l), shape: hsl(h, s, l + 0.045), deep: hsl(h, s, l - 0.05), ink: '#ffffff', soft: 'rgba(255,255,255,.72)', mark: dull ? '#ffffff' : hsl(h, clamp(s0, 0.5, 0.95), 0.78) };
@@ -100,17 +104,21 @@ function rise(c, text, x, y, px, t, { step = 70, dur = 620, leave = Infinity, al
   return full;
 }
 
-// Where the filmed window sits in the frame when the camera is all the way back. The strip above it holds the title, and
-// a tall frame keeps clear of the parts a phone app covers with its own buttons.
 const bar = (film, U) => (film.frame && film.frame !== 'none' ? U * 0.036 : 0);
-function seat(W, H, [a, b], U, top = 0) {
-  const t = tall(W, H), y0 = U * 0.108 + top + (t ? H * 0.045 : 0), box = { x: W * 0.05, y: y0, w: W * 0.9, h: H - y0 - (t ? H * 0.18 : U * 0.057) };
-  let h = box.h, w = (h * a) / b; if (w > box.w) { w = box.w; h = (w * b) / a; }
-  return { x: (W - w) / 2, y: box.y + (box.h - h) / 2, w, h };
+const seat = (W, H, size, U, top, low) => seatOf(W, H, size, top, low), under = (film) => film.captions && (film.cap?.pos || 'bottom') === 'bottom';
+const GROWN = GROW; // how long the window takes between its place in a scene and the one beside the title
+const glide = (p) => { p = clamp(p); return p * p * p * (10 + p * (6 * p - 15)); };
+// Where the app stands beside a title, or under it when the frame is not wide.
+function beside(film, W, H, U, [a, b], t) {
+  const side = wide(W, H); let h = side ? Math.min(H * 0.7, (W * 0.56 * b) / a) : Math.min(H * (tall(W, H) ? 0.44 : 0.5), (W * 0.84 * b) / a), w = (h * a) / b; if (!side && w > W * 0.84) { w = W * 0.84; h = (w * b) / a; }
+  return { x: side ? W * 0.7 - w / 2 : (W - w) / 2, y: (side ? (H - h) / 2 - H * 0.02 : H * 0.4) - Math.min(t, 9000) * H * 0.0000022, w, h, rot: -0.022 * (side ? 1 : 0.5) };
 }
 // How a scene comes and goes.
-function passage(kind, t, seg, W, H) {
-  const e = out(t / seg.enter), l = kind === 'cut' ? 0 : inn((t - seg.dur + 260) / 260);
+function passage(kind, t, seg, W, H, s, film, U) {
+  const e = out(t / seg.enter), l = kind === 'cut' || seg.stays ? 0 : inn((t - seg.dur + 260) / 260);
+  if (kind === 'stay') return { a: 1, dx: 0, dy: 0, sc: 1, l };
+  // The window comes forward from where the title card had it.
+  if (kind === 'grow') { const q = 1 - glide(t / seg.enter), p = q > 0 && beside(film, W, H, U, seg.size, seg.was?.[0] ?? 1e4); return p ? { a: 1, dx: (p.x + p.w / 2 - s.x - s.w / 2) * q, dy: (p.y + p.h / 2 - s.y - s.h / 2) * q, sc: (p.w / s.w) ** q, rot: p.rot * q, piv: s, l } : { a: 1, dx: 0, dy: 0, sc: 1, l }; }
   if (kind === 'cut') return { a: 1, dx: 0, dy: 0, sc: 1, l };
   if (kind === 'fade') return { a: clamp(t / (seg.enter * 0.6)) * (1 - l), dx: 0, dy: 0, sc: 1, l };
   if (kind === 'slide') return { a: clamp(t / (seg.enter * 0.35)) * (1 - l), dx: (1 - e) * W * 0.42 - l * W * 0.1, dy: 0, sc: 1, l };
@@ -127,20 +135,46 @@ function chrome(c, s, h, U, film, dark) {
   c.fillText(label, s.x + s.w / 2, s.y - h / 2 + px * 0.36); c.textAlign = 'left';
 }
 
+const groundOf = (film) => { const g = film.colors?.ground; return g ? `rgb(${g.map(Math.round).join(',')})` : '#16181d'; };
+// The window the app really had at that moment. A program that makes itself small is shown small, never blown up or stretched.
+function holder(take, t, pic, s, k) {
+  const w = winAt(take, t), shape = pic ? pic.width / pic.height : 0, off = (r) => Math.abs(r / (s.w / s.h) - 1) > 0.03; let f = w ? fitIn(w, take.size) : null;
+  if (pic && (!f || Math.abs(shape / (f.w / f.h) - 1) > 0.03)) f = off(shape) ? (shape > s.w / s.h ? { w: take.size[0], h: take.size[0] / shape } : { w: take.size[1] * shape, h: take.size[1] }) : null; if (!f) return s;
+  const x = f.x ?? (take.size[0] - f.w) / 2, y = f.y ?? (take.size[1] - f.h) / 2; return { x: s.x + x * k, y: s.y + y * k, w: f.w * k, h: f.h * k };
+}
+function put(c, pic, o) { if (!pic) return; const a = pic.width / pic.height, b = o.w / o.h; if (Math.abs(a / b - 1) < 0.03) c.drawImage(pic, o.x, o.y, o.w, o.h); else { const w = a > b ? o.w : o.h * a, h = a > b ? o.w / a : o.h; c.drawImage(pic, o.x + (o.w - w) / 2, o.y + (o.h - h) / 2, w, h); } }
+// What the voice is on right now: the rest of the window steps back a little and the thing gets a frame, which glides on to
+// the next one when several are named in a row.
+function spotlight(c, all, t, s, k, U, z, look) {
+  const i = all?.findLastIndex((f) => t >= f.from) ?? -1; if (i < 0) return; const f = all[i], p = all[i - 1], n = all[i + 1], tied = p && f.from - p.to < 260, a = Math.min(tied ? 1 : out((t - f.from) / 340), n && n.from - f.to < 260 ? 1 : clamp((f.to - t) / 260)); if (a <= 0) return;
+  const q = tied ? glide((t - f.from) / 420) : 1, pad = 7, at = (r) => [s.x + (r[0] - pad) * k, s.y + (r[1] - pad) * k, (r[2] + pad * 2) * k, (r[3] + pad * 2) * k], b = at(f.rect), from = tied ? at(p.rect) : b.map((v, j) => (j < 2 ? v - 10 * k * (1 - a) : v + 20 * k * (1 - a))), r = b.map((v, j) => (tied ? from[j] + (v - from[j]) * q : v + (from[j] - v))), R = Math.min(12 * k, r[3] / 2);
+  const l = Math.max(r[0], s.x), y = Math.max(r[1], s.y), w = Math.min(r[0] + r[2], s.x + s.w) - l, h = Math.min(r[1] + r[3], s.y + s.h) - y; if (w < 4 || h < 4) return;
+  c.save(); const g = c.globalAlpha; c.globalAlpha = g * a * 0.34; c.fillStyle = '#000'; c.beginPath(); c.rect(s.x, s.y, s.w, s.h); c.roundRect(l, y, w, h, R); c.fill('evenodd');
+  c.globalAlpha = g * a; c.lineWidth = (U * 0.0032) / z ** 0.6; c.strokeStyle = look.mark; c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = U * 0.008; rr(c, l, y, w, h, R); c.stroke(); c.restore();
+}
+
 function scene(c, W, H, seg, t, x) {
-  const { take, look, picture, film, U } = x, fx = film.fx || {}, top = bar(film, U), s = seat(W, H, seg.size, U, top), v = viewAt(seg, take, t), k = s.w / seg.size[0], go = passage(seg.trans || 'rise', t, seg, W, H);
+  // One scene melts into the next while the window stays where it is.
+  if (seg.trans === 'stay' && t < seg.enter && !x.flat) {
+    const { tl } = x.film, was = tl.segs[tl.segs.indexOf(seg) - 1]; if (was?.kind === 'scene') {
+      scene(c, W, H, was, was.dur - 1, { ...x, take: x.film.shots[was.id], flat: true }); const top = typeof OffscreenCanvas === 'undefined' ? Object.assign(document.createElement('canvas'), { width: W, height: H }) : new OffscreenCanvas(W, H), g = top.getContext('2d');
+      g.imageSmoothingQuality = 'high'; g.textBaseline = 'alphabetic'; scene(g, W, H, seg, t, { ...x, flat: true }); c.save(); c.globalAlpha = glide(t / seg.enter); c.drawImage(top, 0, 0); c.restore(); return;
+    }
+  }
+  const { take, look, picture, film, U } = x, fx = film.fx || {}, top = bar(film, U), s = seat(W, H, seg.size, U, top, under(film)), v = viewAt(seg, take, t), k = s.w / seg.size[0], go = passage(seg.trans || 'rise', t, seg, W, H, s, film, U);
   // The camera works in the frame's own space: looking at a spot in the window moves everything around it.
   const ax = (s.x + v.x * k) / W, ay = (s.y + v.y * k) / H, near = clamp((v.z - 1) / 0.25), px = 0.5 + (ax - 0.5) * near,
     // A slight push-in keeps the title in view; only a real close-up may leave it behind.
     py = Math.min(0.5 + (ay - 0.5) * near, 0.5 / v.z + 0.03 + clamp((v.z - 1.06) / 0.2));
   backdrop(c, W, H, look, { x: px, y: py, z: v.z }, film.art);
   c.save(); c.translate(W / 2, H / 2); c.scale(v.z, v.z); c.translate(-px * W, -py * H);
-  c.save(); c.globalAlpha = go.a; c.translate(W / 2 + go.dx, H / 2 + go.dy); c.scale(go.sc, go.sc); c.translate(-W / 2, -H / 2);
-  const r = U * 0.0125, src = sourceAt(seg, t), n = frameAt(take.frames, src.t), pic = picture(take.id, n);
-  shadow(c, s.x, s.y - top, s.w, s.h + top, r, U); c.save(); rr(c, s.x, s.y - top, s.w, s.h + top, r); c.clip(); c.fillStyle = '#fff'; c.fillRect(s.x, s.y, s.w, s.h); if (pic) c.drawImage(pic, s.x, s.y, s.w, s.h);
+  c.save(); c.globalAlpha = go.a; const [mx, my] = go.piv ? [s.x + s.w / 2, s.y + s.h / 2] : [W / 2, H / 2]; c.translate(mx + go.dx, my + go.dy); if (go.rot) c.rotate(go.rot); c.scale(go.sc, go.sc); c.translate(-mx, -my);
+  const r = U * 0.0125, src = sourceAt(seg, t), n = frameAt(take.frames, src.t), pic = picture(take.id, n), o = holder(take, src.t, pic, s, k);
+  shadow(c, o.x, o.y - top, o.w, o.h + top, r, U); c.save(); rr(c, o.x, o.y - top, o.w, o.h + top, r); c.clip(); c.fillStyle = groundOf(film); c.fillRect(o.x, o.y, o.w, o.h); put(c, pic, o);
   // Where housekeeping was cut out, the two sides melt into each other.
-  if (src.clip?.cut && t - src.clip.at < 240 && src.i) { const was = picture(take.id, frameAt(take.frames, seg.clips[src.i - 1].b)); if (was) { const a = c.globalAlpha; c.globalAlpha = a * (1 - (t - src.clip.at) / 240); c.drawImage(was, s.x, s.y, s.w, s.h); c.globalAlpha = a; } }
-  if (top) chrome(c, s, top, U, film, film.colors?.ground ? 0.2126 * film.colors.ground[0] + 0.7152 * film.colors.ground[1] + 0.0722 * film.colors.ground[2] < 110 : false);
+  if (src.clip?.cut && t - src.clip.at < 240 && src.i) { const was = picture(take.id, frameAt(take.frames, seg.clips[src.i - 1].b)); if (was) { const a = c.globalAlpha; c.globalAlpha = a * (1 - (t - src.clip.at) / 240); put(c, was, o); c.globalAlpha = a; } }
+  if (top) chrome(c, o, top, U, film, film.colors?.ground ? 0.2126 * film.colors.ground[0] + 0.7152 * film.colors.ground[1] + 0.0722 * film.colors.ground[2] < 110 : false);
+  spotlight(c, seg.focus, t, s, k, U, v.z, look);
   const cur = cursorAt(take, src.t), hits = seg.clicks.filter((h) => t >= h.at - 90 && t - h.at < 620); let press = 0;
   if (cur) {
     const cx = s.x + cur[0] * k, cy = s.y + cur[1] * k, size = ((U / 1080) * 1.75 * (fx.size || 1)) / v.z ** 0.45;
@@ -150,24 +184,35 @@ function scene(c, W, H, seg, t, x) {
     pointer(c, cx, cy, size, press, fx.cursor || 'arrow');
   }
   c.restore(); c.restore();
-  if (seg.title) { const size = U * 0.036; font(c, 680, size); c.fillStyle = look.ink; c.textAlign = 'left'; c.globalAlpha = 1 - go.l; rise(c, seg.title, s.x + U * 0.004, s.y - top - U * 0.034, size, t - 120, { dur: 560, style: 'rise' }); c.globalAlpha = 1; }
+  const back0 = 1 - clamp((v.z - 1.04) / 0.1); // close up there is no room for the title, and half of one is worse than none
+  if (seg.title && back0 > 0) { const size = U * 0.036; font(c, 680, size); c.fillStyle = look.ink; c.textAlign = 'left'; c.globalAlpha = (1 - go.l) * back0; rise(c, seg.title, s.x + U * 0.004, s.y - top - U * 0.03, size, t - (seg.trans === 'grow' ? 380 : 120), { dur: 560, style: 'rise' }); c.globalAlpha = 1; }
   c.restore();
 }
 
+// Which picture the title card shows at a moment of its little reel.
+const reelAt = (seg, take, t) => { const i = seg.reel ? seg.reel.findLastIndex((r) => t >= r.at) : -1; return i < 0 ? null : { i, r: seg.reel[i], t: Math.min(seg.reel[i].b, seg.reel[i].a + (t - seg.reel[i].at)) }; };
 function card(c, W, H, seg, t, x) {
-  const { look, picture, film, U } = x, open = seg.kind === 'open', leave = open ? inn((t - seg.dur + 300) / 300) : 0, side = wide(W, H); backdrop(c, W, H, look, undefined, film.art); if (!open) t += 190; // the last scene has just left, so the end card is already on its way in
-  const size = U * (seg.title.length > 16 ? 0.105 : 0.14), L = W * (side ? 0.075 : 0.08), shot = film.shots[seg.shot], pic = shot && picture(shot.id, shot.frames.length - 1), max = W * (side ? 0.4 : 0.84), mid = side ? H / 2 : H * (tall(W, H) ? 0.25 : 0.2);
-  // The app itself, already finished, stands beside its name, or under it when the frame is not wide.
-  if (pic) {
-    const [a, b] = shot.size, p = out((t - 180) / 900), q = open ? leave : 0; let h = side ? H * 0.74 : Math.min(H * (tall(W, H) ? 0.44 : 0.5), (W * 0.84 * b) / a), w = (h * a) / b; if (!side && w > W * 0.84) { w = W * 0.84; h = (w * b) / a; }
-    const X = (side ? W * 0.5 : (W - w) / 2) + (1 - p) * W * (side ? 0.3 : 0), Y = (side ? H * 0.13 : H * (tall(W, H) ? 0.4 : 0.4)) + (1 - p) * H * (side ? 0.06 : 0.12) - t * H * 0.0000022;
-    c.save(); c.globalAlpha = clamp((t - 180) / 260) * (1 - q); c.translate(X, Y); c.rotate(-0.022 * p * (side ? 1 : 0.5)); shadow(c, 0, 0, w, h, U * 0.012, U); c.save(); rr(c, 0, 0, w, h, U * 0.012); c.clip(); c.drawImage(pic, 0, 0, w, h); c.restore(); c.restore();
+  const { look, picture, film, U } = x, open = seg.kind === 'open', leave = open ? inn((t - seg.dur + 300) / 300) : 0, side = wide(W, H); backdrop(c, W, H, look, undefined, film.art);
+  const t0 = t; if (!open) t += 190; // the last scene has just left, so the end card is already on its way in
+  const size = U * (seg.title.length > 16 ? 0.105 : 0.14), L = W * (side ? 0.05 : 0.08), max = W * (side ? 0.34 : 0.84), mid = side ? H / 2 : H * (tall(W, H) ? 0.25 : 0.2);
+  // The app itself stands beside its name. Before the first scene it shows a moment of what is coming, one after the other.
+  const now = open && reelAt(seg, null, t), shot = film.shots[now ? now.r.shot : seg.shot], pic = shot && picture(shot.id, now ? frameAt(shot.frames, now.t) : shot.frames.length - 1);
+  if (shot) {
+    const p = beside(film, W, H, U, shot.size, t0), q = open && !seg.stays ? leave : 0, whole = { x: 0, y: 0, w: p.w, h: p.h }, kk = p.w / shot.size[0], show = (take, im, at) => { const o = holder(take, at, im, whole, kk); if (o === whole) put(c, im, whole); else { c.fillStyle = groundOf(film); c.fillRect(0, 0, p.w, p.h); put(c, im, o); } }; let X = p.x, Y = p.y, k = 1, rot = p.rot, a = 1;
+    if (!open && seg.trans === 'grow') { const top = bar(film, U), s = seat(W, H, shot.size, U, top, under(film)), e = 1 - glide(t0 / GROWN); k = (s.w / p.w) ** e; rot *= 1 - e; X += (s.x + s.w / 2 - p.x - p.w / 2) * e; Y += (s.y + s.h / 2 - p.y - p.h / 2) * e; }
+    else { const e = 1 - out((t - 120) / 900); a = clamp((t - 120) / 260) * (1 - q); X += e * W * (side ? 0.3 : 0); Y += e * H * (side ? 0.06 : 0.12); }
+    c.save(); c.globalAlpha = a; c.translate(X + p.w / 2, Y + p.h / 2); c.rotate(rot); c.scale(k, k); c.translate(-p.w / 2, -p.h / 2); shadow(c, 0, 0, p.w, p.h, U * 0.012, U); c.save(); rr(c, 0, 0, p.w, p.h, U * 0.012); c.clip(); c.fillStyle = groundOf(film); c.fillRect(0, 0, p.w, p.h);
+    show(shot, pic, now ? now.t : shot.frames.at(-1));
+    // The next moment wipes over the one before.
+    if (now?.i) { const w = seg.reel[now.i - 1], e = glide((t - now.r.at) / 320), old = film.shots[w.shot], im = e < 1 && old && picture(old.id, frameAt(old.frames, w.b)); if (im) { c.save(); c.globalAlpha = a; c.beginPath(); c.rect(p.w * e, 0, p.w * (1 - e), p.h); c.clip(); show(old, im, w.b); c.restore(); } }
+    c.restore(); c.restore();
   }
   c.textAlign = 'left'; c.fillStyle = look.ink;
   if (open) {
     font(c, 780, size, 'normal'); let px = size; const fit = Math.min(1, max / Math.max(...seg.title.split(' ').map((w) => c.measureText(w).width))); px *= fit; font(c, 780, px); const rows = wrap(c, seg.title, max), small = U * 0.041; font(c, 480, small); const sub = seg.line ? wrap(c, seg.line, max) : [], high = rows.length * px * 1.02 + sub.length * small * 1.3 + U * 0.03; let y = mid - high / 2 + px * 0.82;
     rows.forEach((l, i) => { font(c, 780, px); c.fillStyle = look.ink; rise(c, l, L, y, px, t - 200 - i * 90, { leave: seg.dur - 480 - 200, style: film.title }); y += px * 1.02; }); y += U * 0.03 - px * 0.82 + small * 0.6; sub.forEach((l, i) => { font(c, 480, small); c.fillStyle = look.soft; rise(c, l, L, y, small, t - 620 - i * 80, { step: 36, leave: seg.dur - 420 - 620 }); y += small * 1.3; });
   } else {
+    if (seg.trans === 'grow') t -= 520; // not while the window is still passing by
     const big = U * 0.074, small = U * 0.036; font(c, 740, big); const rows = wrap(c, seg.line || film.name, max); let y = mid - ((rows.length - 1) * big * 1.08) / 2 - U * 0.01; rows.forEach((l, i) => { font(c, 740, big); c.fillStyle = look.ink; rise(c, l, L, y, big, t - 240 - i * 90); y += big * 1.08; });
     font(c, 560, small); c.fillStyle = look.soft; if (seg.line) rise(c, film.name, L, y - big * 0.22 + small, small, t - 700); if (film.link) { font(c, 480, small * 0.86); rise(c, film.link, L, y - big * 0.22 + small * (seg.line ? 2.5 : 1), small, t - 820); }
   }
@@ -245,23 +290,27 @@ export function poster(c, W, H, film, { text, shot, size }) {
 }
 // The frames a moment needs, so a renderer can have them ready.
 export function needs(film, T) {
-  const seg = film.tl.segs.findLast((g) => g.at <= T); if (!seg) return []; if (seg.kind !== 'scene') { const s = film.shots[seg.shot]; return s ? [[s.id, s.frames.length - 1]] : []; }
-  const take = film.shots[seg.id], src = sourceAt(seg, T - seg.at), list = [[take.id, frameAt(take.frames, src.t)]]; if (src.clip?.cut && src.i) list.push([take.id, frameAt(take.frames, seg.clips[src.i - 1].b)]); return list;
+  const seg = film.tl.segs.findLast((g) => g.at <= T); if (!seg) return []; const t = T - seg.at;
+  if (seg.kind !== 'scene') { const s = film.shots[seg.shot], now = reelAt(seg, null, t); if (!now) return s ? [[s.id, s.frames.length - 1]] : []; const of = (r, at) => { const k = film.shots[r.shot]; return k ? [[k.id, frameAt(k.frames, at)]] : []; }; return [...of(now.r, now.t), ...(now.i && t - now.r.at < 330 ? of(seg.reel[now.i - 1], seg.reel[now.i - 1].b) : [])]; }
+  const at = (g, x) => { const take = film.shots[g.id], src = sourceAt(g, x), list = [[take.id, frameAt(take.frames, src.t)]]; if (src.clip?.cut && src.i) list.push([take.id, frameAt(take.frames, g.clips[src.i - 1].b)]); return list; }, was = seg.trans === 'stay' && t < seg.enter && film.tl.segs[film.tl.segs.indexOf(seg) - 1];
+  return [...at(seg, t), ...(was?.kind === 'scene' ? at(was, was.dur - 1) : [])];
 }
 // Two moments with the same mark look the same, so a renderer can reuse the picture. Empty while something moves by itself.
 export function mark(film, T) {
   const seg = film.tl.segs.findLast((g) => g.at <= T); if (!seg || seg.kind !== 'scene') return ''; const t = T - seg.at, src = sourceAt(seg, t);
-  if (t < Math.max(seg.enter, 120 + 560 + seg.title.split(' ').length * 70) || t > seg.dur - 262 || (src.clip?.cut && t - src.clip.at < 240) || seg.clicks.some((h) => t >= h.at - 90 && t - h.at < 620)) return '';
+  if (seg.focus?.some((f) => t >= f.from - 20 && t <= f.to + 20) || t < Math.max(seg.enter, 380 + 560 + seg.title.split(' ').length * 70) || t > seg.dur - 262 || (src.clip?.cut && t - src.clip.at < 240) || seg.clicks.some((h) => t >= h.at - 90 && t - h.at < 620)) return '';
   if (film.fx?.keys !== false && keysNow(seg, t)) return '';
   const q = film.captions && film.tl.cues.find((x) => T >= x.at && T < x.end); if (q && T - q.at < 170) return '';
   const take = film.shots[seg.id], v = viewAt(seg, take, t); return [seg.id, frameAt(take.frames, src.t), v.x.toFixed(2), v.y.toFixed(2), v.z.toFixed(4), cursorAt(take, src.t)?.map((n) => n.toFixed(1)), q ? `${q.at}/${q.words.filter((w) => T >= w.at).length}` : ''].join('|');
 }
+// Only an address that everybody can open goes into the picture. A path on somebody's computer never does.
+export const publicLink = (s) => (/^(repo|url)$/.test(s?.kind) && /^https?:\/\/[^/]+\.[a-z]{2,}([:/]|$)/i.test(s.value) && !/^https?:\/\/(localhost|\d+\.\d+\.\d+\.\d+|[^/]*\.(local|lan|internal|test))([:/]|$)/i.test(s.value) ? s.value.replace(/^https?:\/\/([^/@]*@)?(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '') : '');
 // Everything draw() needs, from a project.
 export function filmOf(p, tl, styles) {
   const b = p.brief;
   return {
     tl, shots: Object.fromEntries(p.scenes.filter((s) => s.take).map((s) => [s.id, s.take])), colors: p.app?.colors, name: p.script?.open?.title || p.app?.name || p.name,
-    link: p.source.kind === 'folder' ? '' : p.source.value.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), title: styles[b.style]?.title, captions: b.captions,
+    link: publicLink(p.source), title: styles[b.style]?.title, captions: b.captions,
     cap: { style: b.capStyle || 'box', pos: b.capPos || 'bottom', scale: SCALES[b.capSize] || 1 },
     bg: { kind: b.bg || 'auto', color: b.bgColor, color2: b.bgColor2, image: b.bgImage }, frame: b.frame || 'none',
     fx: { cursor: b.cursor || 'arrow', size: SCALES[b.cursorSize] || 1, halo: !!b.halo, click: b.clickFx !== false, clickStyle: b.clickStyle || 'ring', color: b.fxColor || '#ff4d3d', keys: b.keyFx !== false },

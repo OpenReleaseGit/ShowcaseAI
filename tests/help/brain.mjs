@@ -25,10 +25,10 @@ export async function brain(script, { voice = tone, port = 0 } = {}) {
       const s = { ...todo[i] }, find = (re) => { const m = last.split('\n').filter((l) => l.startsWith('[') && new RegExp(re).test(l)).at(0); return m ? +m.match(/\[(\d+)\]/)[1] : 0; };
       if (s.on) { s.ref = find(s.on); if (!s.ref) { if (s.maybe) { at[title]++; return answer({ messages }); } return { steps: [{ do: 'wait', seconds: 1, keep: false }] }; } } if (s.onto) s.to = find(s.onto); at[title]++; return { steps: [s], done: at[title] >= todo.length };
     }
-    if (/^You write the narration/.test(system)) { const w = structuredClone(script.write), n = [...last.matchAll(/^SCENE \d+ "(.+?)"\n([\s\S]*?)(?=\n\nSCENE|\n\nAim for about)/gm)]; w.scenes = n.map((m) => { const steps = [...m[2].matchAll(/^ {2}step (\d+):/gm)].map((x) => +x[1]), lines = script.write.scenes[m[1]]; return { title: lines.title || m[1], beats: lines.beats.map(([from, say, look]) => ({ steps: steps.slice(from, from + 1), say, ...(look ? { look } : {}) })) }; }); return w; }
+    if (/^You write the narration/.test(system)) { const w = structuredClone(script.write), n = [...messages.find((m) => m.role === 'user').content.matchAll(/^SCENE \d+ "(.+?)".*\n([\s\S]*?)(?=\n\nSCENE|\n\nAim for about)/gm)]; w.scenes = n.map((m) => { const steps = [...m[2].matchAll(/^ {2}step (\d+):/gm)].map((x) => +x[1]), lines = script.write.scenes[m[1]]; return { title: lines.title || m[1], beats: lines.beats.map(([from, say, look]) => ({ steps: steps.slice(from, from + 1), say, ...(look ? { look } : {}) })) }; }); return w; }
     if (/^You edit narration for length/.test(system)) return { lines: script.refit || [] };
     if (/^You prepare product demo films. From an app/.test(system)) return script.pages || script.read;
-    if (/^You review the recorded/.test(system)) return script.review ? script.review(last) : { again: [] };
+    if (/^You review the recorded/.test(system)) return script.review ? script.review(last) : { good: true };
     if (/^You edit one line/.test(system)) return { say: script.reword || 'Said another way.' };
     if (/^You prepare a finished video/.test(system)) return script.publish || { titles: ['A short list, start to finish', 'Two', 'Three'], about: 'What it does.\n\nHow it does it.', tags: ['to-do', 'list'], thumb: 'Shorter lists', scene: 1 };
     if (/^You check narration/.test(system)) return { fixes: [] };

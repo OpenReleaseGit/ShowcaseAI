@@ -14,7 +14,7 @@ import { ffmpeg, start } from './ffmpeg.mjs';
 import { bed } from './music.mjs';
 import { FILMS, dirOf } from './store.mjs';
 
-const VERSION = 3; // raise when compose.js draws something differently
+const VERSION = 4; // raise when compose.js draws something differently
 const sinks = new Map();
 // The render page posts its pictures here. Waiting for FFmpeg is what keeps memory flat.
 export async function receive(id, body) { const s = sinks.get(id); if (!s) throw Object.assign(new Error('gone'), { status: 410 }); s.frames(+s.n); for await (const b of body) if (!s.p.stdin.write(b)) { const c = new AbortController(); await Promise.race([once(s.p.stdin, 'drain', c), once(s.p, 'close', c)]).finally(() => c.abort()); } }

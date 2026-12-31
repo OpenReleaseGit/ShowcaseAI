@@ -98,8 +98,8 @@ test('the camera goes close for a reason and comes back', () => {
   const seen = [['Revenue this week', 1000, 90, 300, 120], ['New task', 60, 90, 120, 40]], base = { t0: 0, t1: 300, t2: 900, keep: true, seen }, shot = (steps, beats) => { const at = (s, i) => ({ ...base, ...s, n: i + 1, t0: i * 1000, click: i * 1000 + 200, t1: i * 1000 + 300, t2: i * 1000 + 900 }), t = { id: 'aaaaaaaaaaaa', size: [1440, 810], frames: Array.from({ length: steps.length * 25 }, (_, i) => i * 40), cursor: [[0, 1300, 700]], steps: steps.map(at) }; return timeline({ brief: cleanBrief({}), source: {}, scenes: [{ id: 's', title: 'S', take: t }], script: { open: null, close: null, scenes: [{ title: 'S', beats: beats.map((b) => ({ say: 'Words about it.', voice: { dur: 4000, gaps: [] }, ...b })) }] } }).segs[0]; };
   const on = (g, k) => { const b = g.beats[k]; return camAt(g, b.at + b.dur * 0.75); }, holds = (v, [x, y, w, h]) => Math.abs(v.x - x - w / 2) < 720 / v.z && Math.abs(v.y - y - h / 2) < 405 / v.z, click = { do: 'click', rect: [60, 90, 120, 40], shown: [] };
   const popup = [470, 240, 500, 320], g = shot([{ ...click, popup }, { do: 'type', rect: [500, 330, 440, 32], popup, shown: [] }, { ...click, rect: [740, 500, 90, 32], shut: true }], [{ steps: [1] }, { steps: [2] }, { steps: [3] }]);
-  assert.ok(on(g, 0).z > 1.4 && holds(on(g, 0), popup), 'a pop-up is framed'); assert.deepEqual(on(g, 1), on(g, 0), 'and held while it is used'); assert.ok(on(g, 2).z < 1.05, 'then the whole window is back');
-  const l = shot([{ ...click, moved: true }], [{ steps: [1] }, { steps: [], look: 'revenue' }, { steps: [] }]); assert.ok(on(l, 0).z < 1.05, 'a new page is shown whole'); assert.ok(on(l, 1).z > 1.4 && holds(on(l, 1), seen[0].slice(1)), 'what is talked about is framed'); assert.ok(on(l, 2).z < 1.05);
+  assert.ok(on(g, 0).z > 1.4 && holds(on(g, 0), popup), 'a pop-up is framed'); assert.deepEqual([on(g, 1).x, on(g, 1).y], [on(g, 0).x, on(g, 0).y], 'and held while it is used'); assert.ok(on(g, 2).z < 1.05, 'then the whole window is back');
+  const l = shot([{ ...click, moved: true }], [{ steps: [1] }, { steps: [], look: 'revenue' }, { steps: [] }]); assert.ok(on(l, 0).z < 1.05, 'a new page is shown whole'); assert.ok(on(l, 1).z > 1.25 && holds(on(l, 1), seen[0].slice(1)), 'what is talked about is framed'); assert.ok(on(l, 2).z < 1.05);
   const idle = shot([click], [{ steps: [1] }, { steps: [] }]); assert.ok(idle.cam.every((c) => c.z < 1.05), 'a click by itself, or a pointer in a corner, moves nothing');
 });
 test('a screen is found again, and so is what is on it', async () => {
@@ -120,7 +120,7 @@ test('programs', () => {
 test('keys and transitions land in the film', () => {
   const p = film('professional'); p.scenes[0].take = { ...take, steps: take.steps.map((s) => (s.n === 3 ? { ...s, keys: [[6910, 'H'], [6930, 'i'], [6960, 'Enter', 1]] } : s)) };
   const tl = timeline(p), g = tl.segs.find((x) => x.kind === 'scene'); assert.equal(g.keys.length, 3); assert.deepEqual(g.keys.map((k) => k.k), ['H', 'i', 'Enter']); assert.equal(g.keys[2].named, true); assert.ok(g.keys.every((k, i) => k.at >= 0 && k.at <= g.dur && (!i || k.at >= g.keys[i - 1].at))); assert.deepEqual(tl.keys, g.keys.map((k) => g.at + k.at));
-  assert.equal(g.trans, 'rise'); p.brief = cleanBrief({ transition: 'cut' }); assert.equal(timeline(p).segs.find((x) => x.kind === 'scene').trans, 'cut');
+  assert.equal(g.trans, 'grow'); p.brief = cleanBrief({ transition: 'cut' }); assert.equal(timeline(p).segs.find((x) => x.kind === 'scene').trans, 'cut');
 });
 test('the look is the person\'s to choose', () => {
   const p = film('professional'), look = (b) => { p.brief = cleanBrief(b); return filmOf(p, timeline(p), {}); };
@@ -183,4 +183,37 @@ test('a picture is read without an AI', async () => {
   const { pixels, words, shapes } = await import('../server/sight.mjs'), { execFileSync } = await import('node:child_process'), font = process.platform === 'win32' ? 'fontfile=C\\\\:/Windows/Fonts/segoeui.ttf' : 'font=Sans';
   const jpg = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=0x30363b:s=800x400,drawtext=${font}:text='Channel rack':x=100:y=100:fontsize=16:fontcolor=white,drawbox=300:200:34:34:0x9fe070:fill`, '-frames:v', '1', '-q:v', '2', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1']);
   const pic = await pixels(jpg), text = await words(pic); assert.equal(text.length, 1); assert.match(text[0].name, /^Channel ?rack$/); assert.ok(Math.abs(text[0].rect[0] - 100) < 8 && Math.abs(text[0].rect[1] - 100) < 8); const [b] = shapes(pic, text); assert.ok(Math.abs(b[0] - 300) < 6 && Math.abs(b[2] - 34) < 12, `${b}`);
+});
+
+// ---------- A video worth watching ----------
+const { frameOn, mentions, fitIn, winAt } = await import('../shared/timeline.js');
+test('a close-up never saws the screen in half, and the voice is followed', () => {
+  const size = [1440, 810], rows = Array.from({ length: 8 }, (_, i) => [`Row ${i}`, 60, 200 + i * 60, 1180, 40]), v = frameOn([1100, 260, 90, 36], size, 2, rows); assert.ok(v.z < 1.2, 'a table is shown whole');
+  const free = frameOn([1100, 260, 90, 36], size, 2, [['Logo', 20, 20, 80, 30]]); assert.ok(free.z > 1.5 && Math.abs(free.x - 1145) < 720 / free.z && 296 < free.y + 405 / free.z - (810 / free.z) * 0.14, 'and the thing stays clear of the captions');
+  const at = { at: 0, dur: 4000, gaps: [], text: 'Now the picker lists Downloads and Big Buck Bunny as well.' }, seen = [['Downloads', 10, 10, 90, 20], ['Big Buck Bunny (2008)', 10, 60, 300, 20], ['picker', 500, 60, 90, 20]], m = mentions(at, () => seen);
+  assert.deepEqual(m.map((x) => x.name), ['Downloads', 'Big Buck Bunny (2008)'], 'names, not every word that happens to be on a button'); assert.ok(m[0].at > 800 && m[1].at > m[0].at);
+});
+test('a program that folds into a small window is not blown up', () => {
+  const f = fitIn([360, 270], [1440, 810]); assert.ok(f.w <= 541 && Math.abs(f.w / f.h - 4 / 3) < 0.001); assert.deepEqual(fitIn([2880, 1620], [1440, 810]).k, 0.5); const t = { size: [1440, 810], wins: [[1000, 360, 270], [3000, 1440, 810]] }; assert.deepEqual([winAt(t, 500), winAt(t, 1500), winAt(t, 4000)], [null, [360, 270], null]);
+});
+test('the window is one thing from the title to the end', () => {
+  const p = film('professional'); p.scenes.push({ ...p.scenes[0], id: 's2' }); p.script.scenes.push(structuredClone(p.script.scenes[0])); p.script.close.say = 'That is it.'; const tl = timeline(p);
+  assert.deepEqual(tl.segs.map((g) => [g.trans, !!g.stays]), [[undefined, true], ['grow', true], ['stay', true], ['grow', false]]); assert.ok(tl.segs[0].reel.at(-1).shot === 's1' && tl.segs[0].reel.at(-1).b === 0, 'the title ends on the picture the film begins with'); assert.ok(camAt(tl.segs[2], tl.segs[2].dur).z < 1.05);
+  p.brief = cleanBrief({ transition: 'fade' }); assert.ok(timeline(p).segs.every((g) => !g.stays));
+});
+test('a living picture goes on while somebody talks', () => {
+  const p = film('professional', [9000, 9000]), t = (p.scenes[0].take = structuredClone(take)); t.steps[2].t3 = 10000; const g = timeline(p).segs[1], c = g.clips.find((x) => x.b === 10000); assert.ok(c && c.b - c.a === c.dur && c.dur > 2500);
+});
+test('a path on this computer never gets into the picture', async () => {
+  const { publicLink } = await import('../shared/compose.js'), of = (kind, value) => publicLink({ kind, value }); assert.deepEqual([of('program', 'C:\\Users\\me\\App.lnk'), of('folder', '/home/me/app'), of('url', 'http://localhost:3000/'), of('url', 'http://192.168.1.4/x'), of('url', 'https://www.tidy.app/?key=1'), of('repo', 'https://me:pw@github.com/a/b')], ['', '', '', '', 'tidy.app', 'github.com/a/b']);
+});
+test('what is said fits what was done', async () => {
+  const { contrary, repeats } = await import('../server/director.mjs'), off = [{ turned: 'off', name: 'Choose first' }]; assert.ok(contrary('Turn on Choose first so you can look.', off)); assert.equal(contrary('I turn Choose first off here.', off), ''); assert.ok(contrary('Sort into folders is already on.', [], [['Sort into folders', 'off']])); assert.equal(contrary('Sort into folders is on.', [], [['Sort into folders', 'on']]), '');
+  const type = { do: 'type', on: 'textbox "Search"', text: 'Bunny' }; assert.equal(repeats([{ moves: [type] }, { moves: [{ do: 'click', on: 'x' }] }, { moves: [type] }]).length > 0, true); assert.equal(repeats([{ moves: [type] }, { moves: [{ ...type, text: 'Cat' }] }]).length, 0);
+});
+test('lines read in one go are cut apart where they belong', async () => {
+  const { apportion, voiceprint, apart } = await import('../shared/wave.js'), { aloud } = await import('../server/voice/index.mjs'), rate = 24000, lines = ['One short line.', 'This one is a good deal longer than that, and it has a comma in it.', 'And the last.'], parts = [1, 4.2, 0.9], quiet = 0.4, d = new Float32Array(Math.round(rate * (6.1 + quiet * 3)));
+  let at = 0; const say = (s, hz) => { for (let i = 0; i < s * rate; i++) d[Math.round(at * rate) + i] = 0.3 * Math.sin((i / rate) * 2 * Math.PI * hz) + 0.1 * Math.sin((i / rate) * 6 * Math.PI * hz); at += s; }; say(1, 200); at += quiet; say(2.2, 200); at += quiet; say(2, 200); at += quiet; say(0.9, 200);
+  const cut = apportion({ rate, data: d }, lines); assert.deepEqual(cut.map((c, i) => Math.abs(c.data.length / rate - parts[i] - quiet) < 0.45), [true, true, true]); assert.equal(apportion({ rate, data: d }, ['a', 'b', 'c', 'd', 'e', 'f']), null);
+  const v = voiceprint(cut[1]); assert.ok(Math.abs(v.pitch - 200) < 4); at = 0; d.fill(0); say(4, 300); assert.ok(apart(v, voiceprint({ rate, data: d })) > 1); assert.equal(aloud('4.8 MB/s of 1080p, 726 MB'), '4.8 megabytes per second of ten eighty p, 726 megabytes');
 });

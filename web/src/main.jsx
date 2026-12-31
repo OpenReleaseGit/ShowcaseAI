@@ -8,6 +8,7 @@ import { Mark } from './ui/kit.jsx';
 import Home from './ui/Home.jsx';
 import AppSpace from './ui/AppSpace.jsx';
 import Setup from './ui/Setup.jsx';
+import { Remove } from './ui/Remove.jsx';
 import { Updating } from './ui/Update.jsx';
 import Workspace from './ui/Workspace.jsx';
 
@@ -21,7 +22,7 @@ function App() {
   return <>
     <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to the content</a>
     {open ? film.kind === 'app' ? <AppSpace key={film.id} p={film} /> : <Workspace key={film.id} p={film} /> : <Home />}
-    {sheet && <Setup />}
+    {sheet && <Setup />}<Remove />
     <Updating />
     {toast && <div key={toast.id} role={toast.kind === 'bad' ? 'alert' : 'status'} className={`toast ${toast.kind}`}>{toast.text}</div>}
   </>;

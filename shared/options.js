@@ -2,22 +2,26 @@
 export const STYLES = {
   professional: {
     name: 'Professional', line: 'Calm, precise, product-led',
-    voice: 'A senior product presenter. Calm, exact, warm. Short declarative sentences. No hype.',
+    voice: 'Someone who uses this app every day, showing it to a colleague they respect. Calm, exact, warm. Says why before what. No hype.',
+    act: 'Speak like a calm, experienced person showing a colleague something they genuinely like. Warm, unhurried, natural ups and downs, small pauses before what matters. The same voice, mood and pace all the way through.',
     zoom: 1.7, pace: 1, enter: 0.6, title: 'rise',
   },
   youtube: {
     name: 'YouTube', line: 'Upbeat host, quick cuts',
-    voice: 'A software YouTuber who has really used this. Conversational and quick, talks to one viewer as "you". Real opinions tied to what is on screen. Never says "hey guys", never asks to like or subscribe.',
+    voice: 'A software YouTuber who has lived with this app and tells one viewer about it, as "you" and "I". Starts with the problem, is curious about what happens next, reacts to what comes up on screen, says honestly what it is good for. Conversational and quick. Never says "hey guys", never asks to like or subscribe.',
+    act: 'Speak like a YouTuber telling a friend about an app: lively, curious, conversational, real emphasis on the words that matter, quicker when things move and slower for the result. The same voice and energy all the way through.',
     zoom: 2, pace: 1.12, enter: 0.42, title: 'punch',
   },
   launch: {
     name: 'Launch trailer', line: 'Few words, big moments',
     voice: 'A launch film. Very few words. One idea per line, most lines under nine words. Let the picture do the work.',
+    act: 'Speak like the voice of a launch film: confident, close, sparing, with room around every line. The same voice all the way through.',
     zoom: 2.1, pace: 1.18, enter: 0.38, title: 'wide',
   },
   tutorial: {
     name: 'Tutorial', line: 'Step by step, unhurried',
-    voice: 'A patient teacher. Says where to click and what happens, in order. Names controls by the exact words on screen.',
+    voice: 'A patient teacher. Says where to click and what happens, in order. Names controls by the exact words on screen, and says what each step is for.',
+    act: 'Speak like a patient teacher sitting next to the viewer: clear, friendly, steady. The same voice and pace all the way through.',
     zoom: 1.8, pace: 0.94, enter: 0.6, title: 'rise',
   },
 };
@@ -156,9 +160,9 @@ export function cleanBrief(b = {}) {
   return out;
 }
 
-// How many scenes fit, and how many words may be said over them.
-export const scenesFor = (sec) => (sec <= 20 ? 2 : sec <= 35 ? 3 : sec <= 75 ? 4 : sec <= 150 ? 6 : sec <= 240 ? 8 : 11);
-export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style === 'launch' ? 1.3 : style === 'tutorial' ? 2.1 : 2.3));
+// How many scenes fit: few, so that each one has the time to get somewhere, and how many words may be said over them.
+export const scenesFor = (sec) => (sec <= 20 ? 2 : sec <= 75 ? 3 : sec <= 110 ? 4 : sec <= 150 ? 5 : sec <= 240 ? 6 : 8);
+export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style === 'launch' ? 1.3 : style === 'tutorial' ? 2 : style === 'youtube' ? 2.35 : 2.15));
 
 // The road from an address to a film, in the words the app shows.
 // Who does what. Every job can have an AI of its own; left alone, each gets the best one that is connected.

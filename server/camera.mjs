@@ -112,14 +112,14 @@ export class Camera extends Recorder {
     const wait = (ms) => pause(this.quick ? ms / 6 : ms), acts = /^(click|double|right|press|drag|choose)$/.test(s.do) || s.enter;
     const point = !s.ref && s.x > 0 && s.y > 0 && s.x < this.view[0] && s.y < this.view[1];
     const spot = async () => {
-      if (point) { rec.name = ''; rec.rect = box({ x: s.x - 14, y: s.y - 14, w: 28, h: 28 }, this.view); return { x: s.x, y: s.y, w: 0, h: 0, role: '' }; }
+      if (point) { rec.name = ''; rec.rect = box({ x: s.x - 14, y: s.y - 14, w: 28, h: 28 }, this.win || this.view); return { x: s.x, y: s.y, w: 0, h: 0, role: '' }; }
       let r = s.ref && (await this.eval((n) => window.__sc.at(n), s.ref)); if (!r) throw new Error('That item is no longer on the page. Look again.');
       if (r.disabled && s.do === 'click') throw new Error(`"${r.name}" is disabled right now.`);
       const y = r.y; await this.eval(([n, q]) => window.__sc.bring(n, q), [s.ref, this.quick]); await this.settle(1500, 160);
       // Smooth scrolling changes nothing in the page itself, so the item is watched until it stops moving.
       for (let i = 0, was = ''; i < 25; i++) { const now = await this.eval((n) => window.__sc.at(n), s.ref); if (!now) break; const k = `${Math.round(now.x)},${Math.round(now.y)}`; r = now; if (k === was) break; was = k; await pause(70); }
       if (Math.abs(r.y - y) > 2) await wait(200);
-      rec.name = r.name; rec.role = r.role; rec.rect = box(r, this.view); return r;
+      rec.name = r.name; rec.role = r.role; rec.rect = box(r, this.win || this.view); return r;
     };
     const press = async (r) => { const wide = r.w > 260 && /^(textbox|searchbox|combobox)$/.test(r.role); await this.move(r.x + (wide ? Math.min(120, r.w * 0.3) : r.w / 2), r.y + Math.min(r.h / 2, 60)); await wait(90); rec.click = Date.now(); await this.page.mouse.down(); await pause(this.quick ? 15 : 70); await this.page.mouse.up(); };
     if (s.do === 'click') await press(await spot());
@@ -141,7 +141,7 @@ export class Camera extends Recorder {
       const n = Math.max(14, Math.round(Math.abs(by) / 14)); let done = 0; for (let i = 1; i <= n; i++) { const p = i / n, to = by * (p * p * (3 - 2 * p)); await this.page.mouse.wheel(0, to - done); done = to; await pause(15); }
     } else if (s.do === 'drag') {
       const r = await spot(), to = s.to ? await this.eval((n) => window.__sc.at(n), s.to) : s.tox > 0 ? { x: s.tox, y: s.toy, w: 0, h: 0 } : null; if (!to) throw new Error('The place to drop it is not on the page.');
-      await this.move(r.x + r.w / 2, r.y + r.h / 2); rec.click = Date.now(); await this.page.mouse.down(); await pause(160); await this.move(to.x + to.w / 2, to.y + Math.min(to.h / 2, 80)); await pause(200); await this.page.mouse.up(); rec.rect = around(rec.rect, box(to, this.view));
+      await this.move(r.x + r.w / 2, r.y + r.h / 2); rec.click = Date.now(); await this.page.mouse.down(); await pause(160); await this.move(to.x + to.w / 2, to.y + Math.min(to.h / 2, 80)); await pause(200); await this.page.mouse.up(); rec.rect = around(rec.rect, box(to, this.win || this.view));
     } else if (s.do === 'open') { if (!this.stays(new URL(s.path || '/', this.home).href)) throw new Error('Stay inside the app.'); await this.go(s.path || '/'); }
     else if (s.do === 'wait') { const end = Date.now() + Math.min(90, +s.seconds || 8) * 1000; while (Date.now() < end) { this.signal?.throwIfAborted(); if (s.for && (await this.look()).items.some((x) => x.name.toLowerCase().includes(String(s.for).toLowerCase()))) break; await pause(300); } }
     else throw new Error(`There is no action called "${s.do}".`);

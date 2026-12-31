@@ -451,3 +451,5 @@ fieldset:disabled .inp { opacity: 0.75; }
 .with-b { display: flex; align-items: center; gap: 4px; } .with-b .inp { flex: 1; min-width: 0; }
 .about-t { min-height: 150px; line-height: 1.5; resize: vertical; }
 .or { display: flex; flex-direction: column; gap: 2px; margin-top: calc(-1 * var(--s-2)); } .or button { width: 100%; padding: 5px 9px; border-radius: var(--r-sm); color: var(--text-2); font-size: var(--t-sm); text-align: left; } .or button:hover { background: var(--bg-2); color: var(--text); }
+/* Deleting */
+.removing { display: flex; flex-direction: column; gap: var(--s-4); padding: var(--s-4); } .removing ul { max-height: 40vh; overflow-y: auto; padding-left: 0; } .removing li { padding: 6px 0; border-bottom: 1px solid var(--line); } .start .recent section > header { align-items: center; min-height: 32px; } .start .recent li > .check { padding-left: 6px; }

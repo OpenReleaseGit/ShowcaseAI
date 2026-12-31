@@ -11,7 +11,7 @@ export async function upload(path, file) {
 // Where a picture the person gave lives: with its project, or in the inbox until the project exists.
 export const assetUrl = (id, file) => (file ? (id ? `/media/${id}/asset/${file}` : `/media/inbox/${file}`) : '');
 // One small store. The server says what changed; nothing asks twice.
-let s = { ready: false, projects: [], apps: [], open: null, film: null, note: null, live: 0, account: null, voice: null, last: null, busy: null, mapped: 0, desk: false, vm: null, sheet: null, toast: null, voiceNote: null, update: null };
+let s = { ready: false, projects: [], apps: [], open: null, film: null, note: null, live: 0, account: null, voice: null, last: null, busy: null, mapped: 0, desk: false, vm: null, sheet: null, gone: null, toast: null, voiceNote: null, update: null };
 const fns = new Set();
 export const get = () => s, set = (x) => { s = { ...s, ...(typeof x === 'function' ? x(s) : x) }; fns.forEach((f) => f()); };
 export const useStore = (pick) => useSyncExternalStore((f) => { fns.add(f); return () => fns.delete(f); }, () => pick(s));
@@ -29,7 +29,7 @@ export function listen() {
   let was = false; es.onopen = () => { if (was) { go(refresh); if (s.open) call(`/api/projects/${s.open}`).then(take, () => {}); } was = true; };
   on('project', (f) => { take(f); set((x) => ({ busy: f.state === 'working' ? f.id : x.busy === f.id ? null : x.busy, note: f.state === 'working' ? x.note : null })); });
   on('say', ({ id, line }) => set((x) => (x.film?.id === id && !x.film.log.some((l) => l.at === line.at && l.text === line.text) ? { film: { ...x.film, log: [...x.film.log, line] }, note: null } : {})));
-  on('note', (n) => { if (n.id === s.open) set({ note: n }); }); on('voice', (n) => set({ voiceNote: n })); on('update', (update) => set({ update })); on('atlas', (n) => { if (n.id === s.open) set({ mapped: n.n }); }); on('ring', (n) => { if (n.id === s.open && document.hasFocus()) return; toast(n.state === 'done' ? `${n.name} is ${n.app ? 'indexed' : 'ready'}` : n.state === 'ask' ? `${n.name} needs you` : `${n.name} needs a look`, n.state === 'failed' ? 'bad' : ''); if (!s.open) go(refresh); }); on('removed', ({ id }) => { if (s.open === id) home(); });
+  on('note', (n) => { if (n.id === s.open) set({ note: n }); }); on('voice', (n) => set({ voiceNote: n })); on('update', (update) => set({ update })); on('atlas', (n) => { if (n.id === s.open) set({ mapped: n.n }); }); on('ring', (n) => { if (n.id === s.open && document.hasFocus()) return; toast(n.state === 'done' ? `${n.name} is ${n.app ? 'indexed' : 'ready'}` : n.state === 'ask' ? `${n.name} needs you` : `${n.name} needs a look`, n.state === 'failed' ? 'bad' : ''); if (!s.open) go(refresh); }); on('removed', ({ id }) => { if (s.open === id) home(); else set((x) => ({ projects: x.projects.filter((p) => p.id !== id), apps: x.apps.filter((a) => a.id !== id) })); });
   addEventListener('popstate', route);
 }
 export const route = () => { const id = location.hash.slice(1); if (/^[0-9a-f]{12}$/.test(id)) openFilm(id); else if (s.open) home(); };

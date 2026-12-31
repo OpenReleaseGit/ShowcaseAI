@@ -33,6 +33,8 @@
   addEventListener('change', (e) => { if (e.target?.nodeType === 1) tell(e.target); }, true);
 
   const rectOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+  // A heading is as wide as its page; its words are not.
+  const span = document.createRange?.(), tight = (n, p) => { try { span.selectNodeContents(n); const r = span.getBoundingClientRect(); if (r.width > 2 && r.height > 2) return { x: r.x, y: r.y, w: r.width, h: r.height }; } catch {} return rectOf(p); };
   const shown = (el) => { const r = el.getBoundingClientRect(); if (r.width < 3 || r.height < 3) return false; return el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true; };
   const inView = (r) => r.y + r.h > 4 && r.x + r.w > 4 && r.y < innerHeight - 4 && r.x < innerWidth - 4;
   const squash = (s, n = 90) => { s = mask(s).replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
@@ -58,6 +60,8 @@
     const by = el.getAttribute('aria-labelledby')?.split(/\s+/).map((id) => document.getElementById(id)?.textContent).join(' ');
     return squash(by || el.getAttribute('aria-label') || (el.labels?.[0]?.textContent) || el.getAttribute('placeholder') || (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) ? (el.type === 'submit' ? el.value : el.name) : el.innerText) || el.title || el.querySelector?.('img[alt]')?.alt || el.querySelector?.('svg title')?.textContent || '');
   };
+  // A switch without a name of its own is called what the row it stands in says first.
+  const beside = (el) => { for (let e = up(el), i = 0; e && i < 4; e = up(e), i++) { const t = (e.innerText || '').split('\n').map((x) => x.trim()).find((x) => x.length > 2); if (t) return e.querySelectorAll('input[type=checkbox],[role=switch],[role=checkbox]').length > 1 ? '' : squash(t, 60); } return ''; };
   // Things that repeat, such as the rows of a list, are built the same way. The mark says how something is built.
   const build = (el) => { const one = (x) => (x ? `${x.tagName}.${String(x.getAttribute('class') || '').split(/\s+/).filter((c) => !/active|select|current|open|hover|focus|\d/i.test(c)).slice(0, 4).join('.')}` : ''); let s = one(el), h = 5381; for (let i = 0, n = up(el); i < 3 && n; i++, n = up(n)) s += `<${one(n)}`; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
   const place = (el) => (el.closest('nav,[role=navigation],[role=tablist],[role=menubar],aside') ? 'nav' : el.closest('[role=dialog],dialog,[aria-modal=true]') ? 'dialog' : el.closest('[role=menu],[role=listbox]') ? 'menu' : el.closest('header,[role=banner],[role=toolbar]') ? 'top' : el.closest('footer') ? 'foot' : '');
@@ -89,7 +93,7 @@
     const seen = {}, put = (x) => { const k = `${x.role} ${x.name}`; seen[k] = (seen[k] || 0) + 1; if (seen[k] > 4 && k.length < 24) return; if (size < (deep ? 60000 : 9000)) { items.push(x); size += k.length + 6; } };
     const visit = (node, inside) => {
       for (const n of node.childNodes) {
-        if (n.nodeType === 3) { const t = squash(n.data, 160); if (!inside && t.length > 1) { const p = n.parentElement; if (p && shown(p) && inView(rectOf(p)) && reachable(p)) put({ role: /^H[1-6]$/.test(p.tagName) ? 'heading' : 'text', name: t, rect: round(rectOf(p)), g: build(p) }); } continue; }
+        if (n.nodeType === 3) { const t = squash(n.data, 160); if (!inside && t.length > 1) { const p = n.parentElement; if (p && shown(p) && inView(rectOf(p)) && reachable(p)) put({ role: /^H[1-6]$/.test(p.tagName) ? 'heading' : 'text', name: t, rect: round(tight(n, p)), g: build(p) }); } continue; }
         if (n.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD|OPTION|IFRAME)$/.test(n.tagName) || n.getAttribute('aria-hidden') === 'true') continue;
         const role = roleOf(n); let mine = inside;
         if (role && shown(n) && S.refs.length < (deep ? 700 : 220)) {
@@ -98,6 +102,7 @@
           else if (reachable(n)) {
             S.refs.push(n); mine = role !== 'draggable' || !n.querySelector('button,a,input');
             const x = base(); if (/^(textbox|combobox|searchbox|spinbutton|slider|select)$/.test(role) && 'value' in n && n.type !== 'password') x.value = squash(n.tagName === 'SELECT' ? n.selectedOptions[0]?.text : n.value, 60);
+            const sw = /^(checkbox|switch|menuitemcheckbox)$/.test(role) || n.hasAttribute('aria-pressed') ? (n.checked || n.getAttribute('aria-checked') === 'true' || n.getAttribute('aria-pressed') === 'true' || n.dataset?.state === 'checked' ? 'on' : 'off') : ''; if (sw) { x.sw = sw; if (!x.name) x.name = beside(n); }
             if (n.checked || n.getAttribute('aria-checked') === 'true') x.on = true; else if (n.getAttribute('aria-selected') === 'true' || n.getAttribute('aria-current')) x.current = true;
             if (n.disabled || n.getAttribute('aria-disabled') === 'true') x.disabled = true; if (n.tagName === 'SELECT') x.options = [...n.options].slice(0, 12).map((o) => squash(o.text, 30)); put(x);
           }
@@ -118,9 +123,9 @@
   S.fresh = () => { S.touched.clear(); };
   // Where the page changed, when that is one place and not everywhere.
   S.changed = () => {
-    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity, n = 0;
-    for (const el of S.touched) { if (!el.isConnected || !shown(el)) continue; const r = rectOf(el); if (!inView(r) || r.w * r.h > innerWidth * innerHeight * 0.6) continue; n++; a = Math.min(a, Math.max(0, r.x)); b = Math.min(b, Math.max(0, r.y)); c = Math.max(c, Math.min(innerWidth, r.x + r.w)); d = Math.max(d, Math.min(innerHeight, r.y + r.h)); }
-    return n && c > a && d > b ? { x: a, y: b, w: c - a, h: d - b } : null;
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity, n = 0, all = false;
+    for (const el of S.touched) { if (!el.isConnected || !shown(el)) continue; const r = rectOf(el); if (!inView(r)) continue; if (r.w * r.h > innerWidth * innerHeight * 0.6) { if (el !== document.body && el !== document.documentElement) all = true; continue; } n++; a = Math.min(a, Math.max(0, r.x)); b = Math.min(b, Math.max(0, r.y)); c = Math.max(c, Math.min(innerWidth, r.x + r.w)); d = Math.max(d, Math.min(innerHeight, r.y + r.h)); }
+    return !all && n && c > a && d > b ? { x: a, y: b, w: c - a, h: d - b } : null;
   };
   S.quiet = () => performance.now() - S.last;
   // The app's own colours, for the backdrop: what its biggest and its most colourful surfaces are painted with.

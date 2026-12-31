@@ -2,7 +2,7 @@
 // the same four parts: what there is to work with on the left, what it looks like in the middle, what is picked on the
 // right, and time along the bottom.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Circle, Clapperboard, Compass, Copy, FolderOpen, Library, ListTree, Moon, PenLine, Play, Plus, Settings2, Square, Sun, Wand2 } from 'lucide-react';
+import { ChevronLeft, Circle, Clapperboard, Compass, Copy, FolderOpen, Library, ListTree, Moon, PenLine, Play, Plus, Settings2, Square, Sun, Trash2, Wand2 } from 'lucide-react';
 import { PHASES, PRESETS, STAGES, frameSize, phaseOf, viewportOf } from '../../../shared/options.js';
 import { timeline } from '../../../shared/timeline.js';
 import { call, canThink, clock, go, home, openFilm, set, toast, useStore } from '../lib/api.js';
@@ -11,6 +11,7 @@ import { VmSwitch } from './Vm.jsx';
 import { BoardView, SceneForm } from './Board.jsx';
 import { Checks, ClipInfo, Line, Lost, Monitor, Words, playback } from './Cut.jsx';
 import { BackdropPanel, CameraPanel, CaptionsPanel, FormatPanel, MusicPanel, PointerPanel, TonePanel, WindowPanel } from './controls.jsx';
+import { remove } from './Remove.jsx';
 import { Area, Btn, Chip, Field, Group, IconBtn, Mark, Spinner, Sure, Switch, TabPanel, Tabs } from './kit.jsx';
 import Instructions from './Instructions.jsx';
 import { MapView, ScreenInfo, ScreenList } from './Map.jsx';
@@ -80,7 +81,7 @@ export default function Workspace({ p }) {
   return <div className="work" style={{ '--L': side ? `${L}px` : '0px', '--R': `${R}px`, '--B': bottom ? `${cut ? B : Q}px` : '0px' }}>
     <header className="bar-t"><IconBtn label="All projects" onClick={home}><ChevronLeft size={16} /></IconBtn><Mark size={18} /><Name p={p} />
       <nav aria-label="Workflow"><ol>{PHASES.map(([k, name], i) => { const cur = PHASES.findIndex((x) => x[0] === at), did = i < cur || (p.state === 'done' && (k !== 'deliver' || p.fresh)); return <li key={k}><button type="button" className={`${did ? 'did' : ''} ${k === at && working ? 'run' : ''} ${k === at && gate ? 'ask' : ''}`} aria-current={view === k ? 'page' : undefined} disabled={!has[k]} title={`${name} (${i + 1})`} onClick={() => setView(k)}><i aria-hidden="true">{k === at && working ? <Spinner label="Working" /> : i + 1}</i>{name}</button></li>; })}</ol></nav>
-      <div className="acts">{view === 'explore' && idle && p.library && <Btn onClick={() => openFilm(p.library)}><Library size={13} />Open in the library</Btn>}{view === 'story' && idle && p.scenes.length > 0 && <><Btn onClick={add}><Plus size={13} />Scene</Btn><Sure ask="Replace the storyboard?" run={() => act(p, 'go', { from: 'plan' })}><Wand2 size={13} />Rewrite</Sure></>}{cut && <Lost n={mute} />}{next}<UpdateButton /><Theme /><IconBtn label="Settings" onClick={() => set({ sheet: 'setup' })}><Settings2 size={15} /></IconBtn></div></header>
+      <div className="acts">{view === 'explore' && idle && p.library && <Btn onClick={() => openFilm(p.library)}><Library size={13} />Open in the library</Btn>}{view === 'story' && idle && p.scenes.length > 0 && <><Btn onClick={add}><Plus size={13} />Scene</Btn><Sure ask="Replace the storyboard?" run={() => act(p, 'go', { from: 'plan' })}><Wand2 size={13} />Rewrite</Sure></>}{cut && <Lost n={mute} />}{next}<UpdateButton /><Theme /><IconBtn label="Delete this video" onClick={() => remove(p)}><Trash2 size={15} /></IconBtn><IconBtn label="Settings" onClick={() => set({ sheet: 'setup' })}><Settings2 size={15} /></IconBtn></div></header>
     {side && <><aside className="pane l" aria-label="Library"><Tabs id="bin" label="Library" value={binNow} onChange={setBin} options={tabs} /><TabPanel id="bin" tab={binNow}>{left}</TabPanel></aside><Edge name="left" dir="left" value={L} onChange={setL} min={200} max={460} label="Width of the library" /></>}
     <main className="mid" id="main" tabIndex={-1}>{middle}</main>
     <Edge name="right" dir="right" value={R} onChange={setR} min={280} max={520} label="Width of the inspector" /><aside className="pane r" aria-label="Inspector"><Tabs id="in" label="Inspector" value={inspNow} onChange={setInsp} options={rights} /><TabPanel id="in" tab={inspNow}>{right}</TabPanel></aside>

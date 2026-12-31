@@ -1,6 +1,6 @@
 // The studio's own small web server. It listens on this computer only and answers only the window it opened.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -15,7 +15,7 @@ import * as edit from './edit.mjs';
 import { IMAGE_MOST, INBOX, SONG_MOST, adopt, assetsOf, keepFile, keepImage, keepSong, keepZip, pickFolder, pickProgram } from './files.mjs';
 import * as library from './library.mjs';
 import { piece } from './music.mjs';
-import { cleanKit, keepSheet, keepThumb, publish, sheet, thumbOf } from './publish.mjs';
+import { cleanKit, keepSheet, keepThumb, publish, sheet, thumbOf, unpublish } from './publish.mjs';
 import { announce, receive } from './render.mjs';
 import { parse } from './source.mjs';
 import { canStage, installed } from './stage.mjs';
@@ -74,8 +74,15 @@ on('POST', '/api/program', async () => { const path = await pickProgram(); if (p
 // The Windows feature behind the virtual machine. Windows asks for permission itself.
 on('POST', '/api/vm/on', () => vm.enable());
 on('GET', '/api/projects/:id', ({ p }) => full(Projects.get(p.id)));
-// Films keep their own copy of what they need, so an app can leave the library without them.
-on('DELETE', '/api/projects/:id', async ({ p }) => { await studio.stop(p.id); studio.forget(p.id); Projects.remove(p.id); });
+// Films keep their own copy of what they need, so an app can leave the library without them. The finished MP4 stays in the
+// Videos folder unless the person says it goes too, and one that another version still points at always stays.
+on('DELETE', '/api/projects/:id', async ({ p, u }) => {
+  const x = Projects.get(p.id), all = [...(x.kind === 'app' && u.searchParams.has('videos') ? library.films(x) : []), x];
+  for (const y of all) {
+    await studio.stop(y.id).catch((e) => console.error(e)); studio.forget(y.id); Projects.remove(y.id);
+    if (u.searchParams.has('film') && y.film?.file && !Projects.list().some((z) => z.film?.file === y.film.file)) { unpublish(y); for (const f of [y.film.file, y.film.file.replace(/\.mp4$/, '.srt')]) rmSync(f, { force: true }); }
+  }
+});
 on('POST', '/api/projects/:id/go', async ({ p, b }) => {
   const x = Projects.get(p.id); if (studio.busy()) throw oops('Another film is being made. Wait for it, or stop it first.', 409);
   if (b.ready) await studio.ready(p.id);

@@ -81,5 +81,6 @@ test('a vertical film of an app the person set up by hand', { timeout: 280e3 }, 
     // A look that changes only the picture needs no new footage and no new voice.
     const spoken = s.brain.asked.filter((x) => x[0] === 'speech').length, takes = p.scenes.map((x) => x.take.id); p = await s.call(`${at}/brief`, 'PUT', { capStyle: 'outline', bg: 'ocean', cursor: 'dot', keyFx: false }); assert.equal(p.fresh, false);
     await s.call(`${at}/go`, 'POST', { from: 'check' }); p = await s.until(p.id); assert.equal(p.state, 'done', p.error?.text); assert.ok(p.fresh); assert.deepEqual(p.scenes.map((x) => x.take.id), takes); assert.equal(s.brain.asked.filter((x) => x[0] === 'speech').length, spoken);
+    const mp4 = p.film.file; assert.ok(existsSync(mp4)); await s.call(`${at}?film=1`, 'DELETE'); await assert.rejects(s.call(at)); assert.ok(!existsSync(mp4) && !existsSync(mp4.replace('.mp4', '.srt')), 'the finished film goes too when asked');
   } finally { await s.close(); manual.close(); }
 });
