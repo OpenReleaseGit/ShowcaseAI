@@ -89,7 +89,8 @@ A tour of the menus is not a video anybody finishes. Before anything is planned,
 - **No filler.** The script is written after recording, from what was really on screen, and every line is checked against it.
 - **Length is an aim.** Ask for 60 seconds and you get about 60, not a story cut off mid-sentence.
 - **Ready to upload:** an MP4 in up to 4K, subtitles, a thumbnail, and a title, description, tags and chapters to paste.
-- **One video, every shape.** Turn a finished video into a vertical, square or shorter one without starting over.
+- **Shorts that are made as Shorts.** Pick YouTube Short, Instagram Reel or TikTok and you get a different kind of film: one surprise, no title card, the app filling the phone, a new picture every second or two, large words in the middle, and an ending that runs back into the beginning.
+- **One video, every shape.** Turn a finished video into a square or wide one from the same footage, or into a Short with an idea and scenes of its own.
 - **Delete what you don't need.** Every app and video has a Delete button, with the choice to keep or remove the finished MP4.
 
 <br>

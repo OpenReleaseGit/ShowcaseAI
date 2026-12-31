@@ -72,9 +72,9 @@ test('the printed address beats a port that answers first', async () => {
 });
 
 // ---------- The studio: platforms, camera, documentation, files ----------
-const { presetOf, matches, frameSize, viewportOf, cleanOutline, sticky, PRESETS } = await import('../shared/options.js'), { cameraOf, viewAt } = await import('../shared/timeline.js'), { lookOf, lookKey, filmOf } = await import('../shared/compose.js');
+const { presetOf, styled, isShort, PHONE, USUAL, scenesFor, matches, frameSize, viewportOf, cleanOutline, sticky, PRESETS } = await import('../shared/options.js'), { cameraOf, viewAt } = await import('../shared/timeline.js'), { lookOf, lookKey, filmOf } = await import('../shared/compose.js');
 test('a platform sets the format, and every value can be changed', () => {
-  assert.deepEqual(presetOf('instagram-reel'), { preset: 'instagram-reel', aspect: '9:16', size: 1080, fps: 30, length: 30 }); assert.deepEqual(presetOf('nope'), { preset: 'custom' });
+  assert.deepEqual(presetOf('instagram-reel'), { preset: 'instagram-reel', aspect: '9:16', size: 1080, fps: 30, length: 30, style: 'short', ...PHONE }); assert.deepEqual(presetOf('nope'), { preset: 'custom' });
   assert.deepEqual([frameSize('9:16', 1080), frameSize('16:9', 2160), frameSize('4:5', 1080), frameSize('1:1', 720)], [[1080, 1920], [3840, 2160], [1080, 1350], [720, 720]]);
   for (const k of Object.keys(PRESETS)) if (k !== 'custom') assert.ok(matches(cleanBrief(presetOf(k))), k); assert.equal(matches(cleanBrief({ ...presetOf('tiktok'), length: 31 })), false);
   assert.deepEqual([viewportOf({ aspect: '9:16', viewport: 'auto' }), viewportOf({ aspect: '9:16', viewport: 'mobile' }), viewportOf({ aspect: '16:9' })], [[820, 1280], [430, 860], [1440, 810]]);
@@ -239,6 +239,25 @@ test('a click that is the answer waits for its word', () => {
 test('what takes long is shown whole, but fast', () => {
   const p = told(), t = (p.scenes[0].take = structuredClone(take)); t.steps[2] = { n: 3, do: 'wait', keep: true, t0: 6000, t1: 36000, t2: 36200 }; t.frames = [...t.frames.filter((x) => x < 6000), ...Array.from({ length: 300 }, (_, i) => 6000 + i * 100), 36000];
   const g = timeline(p).segs[1], c = g.clips.find((x) => x.b - x.a > 20000); assert.ok(c && c.dur < 7000 && c.dur > 2000, JSON.stringify(g.clips));
+});
+// ---------- Shorts ----------
+const brief = (more = {}) => { const p = told({ show: ['1.1'] }, [{}, { mood: 'win' }]); p.brief = cleanBrief(presetOf('youtube-short')); p.script.close.say = 'And that is why'; p.script.close.voice = { dur: 1100, file: 'd.wav', gaps: [] }; return Object.assign(p, more); };
+test('a phone platform brings the short style, and takes it away again', () => {
+  const b = cleanBrief(presetOf('tiktok')); assert.ok(isShort(b)); assert.equal(b.capStyle, PHONE.capStyle); const back = cleanBrief({ ...b, ...presetOf('youtube', b) }); assert.ok(!isShort(back)); assert.equal(back.capStyle, USUAL.capStyle);
+  assert.deepEqual(styled('launch', { style: 'youtube' }), { style: 'launch' }, 'captions somebody chose stay'); assert.ok(scenesFor(35, 'short') <= 3);
+});
+test('a short has no title card, no still moment, and ends where it began', () => {
+  for (const durs of [[400, 400], [3000, 2500], [9000, 7000]]) {
+    const p = brief(); p.script.scenes[0].beats.forEach((b, i) => { b.voice.dur = durs[i]; }); const tl = timeline(p), [open, g, close] = tl.segs; assert.ok(tl.short); assert.deepEqual(tl.segs.map((s) => s.kind), ['open', 'scene', 'close']);
+    assert.ok(open.dur < 2000, 'the film is under way at once'); for (const s of [open, close]) { let at = 0; for (const r of s.reel) { assert.equal(r.at, at); assert.ok(r.dur > 0 && r.b > r.a); at += r.dur; } assert.equal(at, s.dur); }
+    if (close.reel.length > 1) assert.equal(close.reel.at(-1).b, open.reel[0].a, 'the last picture runs into the first'); let at = 0; for (const c of g.clips) { assert.equal(c.at, at); at += c.dur; } assert.equal(at, g.dur);
+    const cuts = [0, ...g.cam.filter((m) => m.jump || !m.slow).map((m) => m.from), ...g.clicks.map((c) => c.at), g.dur].sort((x, y) => x - y); for (let i = 1; i < cuts.length; i++) assert.ok(cuts[i] - cuts[i - 1] <= 2700, `something happens before ${cuts[i]}: ${JSON.stringify(g.cam)}`);
+    for (let i = 1; i < g.cam.length; i++) assert.ok(g.cam[i].from >= g.cam[i - 1].to && g.cam[i].z >= 0.999); assert.ok(tl.cues.every((c) => c.words.length <= 4)); assert.ok(tl.subs.length <= tl.cues.length); assert.match(srt(tl), /Press the button,/);
+  }
+});
+test('a pop-up is whole on a phone, and big words wait for all of theirs', async () => {
+  const { closeOn, placeOn } = await import('../shared/timeline.js'); for (const size of [[1440, 810], [820, 1280]]) { const r = [size[0] / 2 - 220, 250, 440, 260], s = placeOn(1080, 1920, size, closeOn(r, size, [1080, 1920])); assert.ok(s.x + r[0] * s.z >= -1 && s.x + (r[0] + r[2]) * s.z <= 1081 && s.y + r[1] * s.z >= 0 && s.y + (r[1] + r[3]) * s.z < 1920 * 0.66, JSON.stringify(s)); }
+  const p = brief(); Object.assign(p.script.scenes[0].beats[1], { say: 'It is a list. But it is done.', pop: 'it is done' }); const g = timeline(p).segs[1], w = captions(g.voice[1]).flatMap((c) => c.words).filter((x) => /^it$/i.test(x.w)); assert.ok(Math.abs((g.pops[0]?.at ?? 0) - w[1].at) < 400, `${g.pops[0]?.at} against ${w.map((x) => x.at)}`);
 });
 test('the sounds are whole', async () => { const { SOUNDS, sound } = await import('../shared/sound.js'); for (const n of Object.keys(SOUNDS).length ? (Array.isArray(SOUNDS) ? SOUNDS : Object.keys(SOUNDS)) : []) { const s = sound(n, 24000); assert.ok(s.length > 500 && s.every((v) => Number.isFinite(v) && Math.abs(v) <= 1), n); assert.ok(Math.abs(s.at(-1)) < 0.02, `${n} ends quietly`); } });
 test('waiting ends when it is seen, and says so when it is not', async () => {

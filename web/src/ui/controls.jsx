@@ -2,7 +2,7 @@
 // b is the brief, put(patch) changes it, id is the project the pictures belong to (none while the video is being set up).
 import { useEffect, useId, useRef, useState } from 'react';
 import { Pause, Play, Upload } from 'lucide-react';
-import { ASPECTS, BACKDROPS, CAPTION_SPOTS, CAPTION_STYLES, CLICK_STYLES, CURSORS, FRAMES, LENGTH, MUSIC, PRESETS, QUALITIES, RATES, SCALE_NAMES, STYLES, TRANSITIONS, TYPING, VIEWPORTS, frameSize, matches, presetOf, tuneOf } from '../../../shared/options.js';
+import { ASPECTS, BACKDROPS, CAPTION_SPOTS, CAPTION_STYLES, CLICK_STYLES, CURSORS, FRAMES, LENGTH, MUSIC, PRESETS, QUALITIES, RATES, SCALE_NAMES, STYLES, TRANSITIONS, TYPING, VIEWPORTS, frameSize, matches, presetOf, styled, tuneOf } from '../../../shared/options.js';
 import { assetUrl, go, upload } from '../lib/api.js';
 import { Btn, Cards, Chip, Color, Group, Notice, Range, Seg, Select, Switch } from './kit.jsx';
 
@@ -20,7 +20,7 @@ function usePicture(id, done) {
 }
 
 // ---------- What the video is about ----------
-export const TonePanel = ({ b, put }) => <Group title="Tone" note="The narrator's voice and the pace of the cut"><Cards label="Tone" value={b.style} onChange={(v) => put({ style: v })} options={pairs(STYLES)} /></Group>;
+export const TonePanel = ({ b, put }) => <Group title="Tone" note="The narrator's voice and the pace of the cut"><Cards label="Tone" value={b.style} onChange={(v) => put(styled(v, b))} options={pairs(STYLES)} /></Group>;
 // What plays under the narrator. A piece can be heard here before it is in the video.
 const FEEL = { auto: 'Picked with the idea', none: 'Only the narrator', calm: 'Slow and warm', focus: 'Easy, with a soft beat', bright: 'Light and friendly', drive: 'Fast, for launches', own: 'MP3, WAV, M4A' };
 export function MusicPanel({ b, put, id, idea }) {
@@ -42,7 +42,7 @@ export function FormatPanel({ b, put, filmed }) {
   const shape = (v) => put({ aspect: v, ...(pre?.aspect && pre.aspect !== v ? { preset: 'custom' } : {}) });
   return <>
     <Group title="Platform" note="Sets shape, size, frame rate and length in one go">
-      <Cards label="Platform" className="presets" value={b.preset} onChange={(k) => put(presetOf(k))} options={pairs(PRESETS)} art={(k) => <Shape aspect={PRESETS[k].aspect} />} />
+      <Cards label="Platform" className="presets" value={b.preset} onChange={(k) => put(presetOf(k, b))} options={pairs(PRESETS)} art={(k) => <Shape aspect={PRESETS[k].aspect} />} />
     </Group>
     <Group title="Format" note="Change any value by hand" aside={<Chip>{W} × {H}{pre?.aspect && !matches(b) ? ', changed' : ''}</Chip>}>
       <Row label="Aspect ratio"><Seg label="Aspect ratio" value={b.aspect} onChange={shape} options={Object.keys(ASPECTS).map((k) => [k, k])} /></Row>

@@ -12,6 +12,12 @@ export const STYLES = {
     act: 'Speak like a host telling a friend about something odd they just found: lively, curious, amused, real emphasis on the words that matter, quicker when things move, a small held breath before a result, and an honest smile when it works. The same voice and energy all the way through.',
     zoom: 2, pace: 1.12, enter: 0.42, title: 'punch',
   },
+  short: {
+    name: 'Short', line: 'Made for the phone: close, quick, never still',
+    voice: 'Someone who grabs your sleeve because of one odd thing they just saw on a screen. Talks to one person, as "you" and "I". Starts in the middle of the thought. Very short sentences, most under nine words, each one a reason to hear the next. Dry, quick, amused. Reacts in one or two words. Never greets, never explains what a video is about, never asks for anything.',
+    act: 'Speak like someone telling a friend one surprising thing in passing: quick, close, amused, no pauses between thoughts except one small held breath right before the surprise. The same voice and energy from the first word to the last.',
+    zoom: 2.6, pace: 1.6, enter: 0.2, title: 'punch', short: true,
+  },
   launch: {
     name: 'Launch trailer', line: 'Few words, big moments',
     voice: 'A launch film. Very few words. One idea per line, most lines under nine words. Let the picture do the work.',
@@ -25,6 +31,15 @@ export const STYLES = {
     zoom: 1.8, pace: 0.94, enter: 0.6, title: 'rise',
   },
 };
+
+// What a short is, for whoever plans, writes or judges one.
+export const SHORT = `This is a SHORT: vertical, watched on a phone, in the hand, with a thumb already on the next one. It is not a small version of a longer film.
+- One surprise and nothing else. If it takes two sentences to say what the film is about, it is two films.
+- The first second is the surprise itself, on screen and in words. No situation, no name, no "so I found this app".
+- Something changes on screen every one or two seconds. A scene in which somebody only looks at something is not a scene.
+- Every line is under ten words, and most are under seven. Half of what one wants to explain is left out, and the picture says it.
+- The turn comes past the middle, and the film stops the moment it has landed. No summing up, no advice, no goodbye.
+- It runs in a loop: the last words lead straight back into the first ones, so that somebody sees it twice before noticing.`;
 
 // What the video is for. It changes what the AI plans, not how it looks.
 export const INTENTS = {
@@ -43,15 +58,19 @@ export const LENGTHS = { 15: '15 sec', 30: '30 sec', 45: '45 sec', 60: '1 min', 
 // most: the longest the platform accepts, in seconds. safe: the part of a tall frame the platform's own buttons cover.
 export const PRESETS = {
   youtube: { name: 'YouTube video', line: '16:9 landscape', aspect: '16:9', size: 1080, fps: 60, length: 120 },
-  'youtube-short': { name: 'YouTube Short', line: '9:16 vertical, up to 3 min', aspect: '9:16', size: 1080, fps: 60, length: 45, most: 180 },
-  'instagram-reel': { name: 'Instagram Reel', line: '9:16 vertical, up to 3 min', aspect: '9:16', size: 1080, fps: 30, length: 30, most: 180 },
+  'youtube-short': { name: 'YouTube Short', line: '9:16 vertical, up to 3 min', aspect: '9:16', size: 1080, fps: 60, length: 35, most: 180, short: true },
+  'instagram-reel': { name: 'Instagram Reel', line: '9:16 vertical, up to 3 min', aspect: '9:16', size: 1080, fps: 30, length: 30, most: 180, short: true },
   'instagram-feed': { name: 'Instagram feed video', line: '4:5 portrait', aspect: '4:5', size: 1080, fps: 30, length: 45, most: 3600 },
-  tiktok: { name: 'TikTok', line: '9:16 vertical', aspect: '9:16', size: 1080, fps: 30, length: 30, most: 600 },
+  tiktok: { name: 'TikTok', line: '9:16 vertical', aspect: '9:16', size: 1080, fps: 30, length: 30, most: 600, short: true },
   linkedin: { name: 'LinkedIn', line: '1:1 square feed video', aspect: '1:1', size: 1080, fps: 30, length: 60, most: 600 },
   x: { name: 'X post', line: '16:9, up to 2:20', aspect: '16:9', size: 1080, fps: 30, length: 45, most: 140 },
   custom: { name: 'Custom', line: 'Set every value yourself' },
 };
-export const presetOf = (id) => { const { aspect, size, fps, length } = PRESETS[id] || {}; return aspect ? { preset: id, aspect, size, fps, length } : { preset: 'custom' }; };
+// A film for a phone is a film of its own kind: its style and the look of its captions come with it, and go with it again.
+export const PHONE = { capStyle: 'pop', capPos: 'middle', capSize: 'l' }, USUAL = { capStyle: 'box', capPos: 'bottom', capSize: 'm' };
+export const isShort = (b) => !!STYLES[b?.style]?.short;
+export const styled = (style, was = {}) => ({ style, ...(isShort({ style }) === isShort(was) ? {} : isShort({ style }) ? PHONE : USUAL) });
+export const presetOf = (id, was = {}) => { const { aspect, size, fps, length, short } = PRESETS[id] || {}; return aspect ? { preset: id, aspect, size, fps, length, ...(short ? styled('short', was) : isShort(was) ? styled('youtube', was) : {}) } : { preset: 'custom' }; };
 // True when the four values still are what the preset set.
 export const matches = (b) => { const p = PRESETS[b.preset]; return !!p?.aspect && p.aspect === b.aspect && p.size === b.size && p.fps === b.fps && p.length === b.length; };
 // The picture in pixels. Both sides are even, as video encoders want.
@@ -165,8 +184,8 @@ export function cleanBrief(b = {}) {
 }
 
 // How many scenes fit: few, so that each one has the time to get somewhere, and how many words may be said over them.
-export const scenesFor = (sec) => (sec <= 20 ? 2 : sec <= 50 ? 3 : sec <= 85 ? 4 : sec <= 130 ? 5 : sec <= 240 ? 6 : 8);
-export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style === 'launch' ? 1.3 : style === 'tutorial' ? 2 : style === 'youtube' ? 2.35 : 2.15));
+export const scenesFor = (sec, style) => (isShort({ style }) ? (sec <= 20 ? 2 : sec <= 45 ? 3 : 4) : sec <= 20 ? 2 : sec <= 50 ? 3 : sec <= 85 ? 4 : sec <= 130 ? 5 : sec <= 240 ? 6 : 8);
+export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style === 'launch' ? 1.3 : style === 'tutorial' ? 2 : style === 'short' ? 2.6 : style === 'youtube' ? 2.35 : 2.15));
 
 // The road from an address to a film, in the words the app shows.
 // Who does what. Every job can have an AI of its own; left alone, each gets the best one that is connected.

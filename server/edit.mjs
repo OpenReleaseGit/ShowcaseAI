@@ -3,7 +3,7 @@
 import { cp } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanBrief, presetOf, viewportOf } from '../shared/options.js';
+import { cleanBrief, isShort, presetOf, viewportOf } from '../shared/options.js';
 import * as director from './director.mjs';
 import { Projects, dirOf } from './store.mjs';
 
@@ -55,9 +55,9 @@ export async function reword(p, at, wish = '') {
 // The same film for another place: its script, its words and its look, with the footage it has or filmed again in the new
 // shape. The first film stays as it is.
 export async function copy(id, { preset, again, name }) {
-  const p = Projects.get(id); if (!p.script) throw oops('Finish this video first. Then it can be made in another shape.'); const { id: _, ...x } = structuredClone(p), brief = cleanBrief({ ...p.brief, ...presetOf(preset), ...(preset ? {} : { length: p.brief.length }) });
-  const fresh = !!again && String(viewportOf(brief)) !== String(viewportOf(p.brief)), n = Projects.create({ source: p.source, brief }), from = dirOf(p.id), to = dirOf(n.id);
-  try { for (const d of ['voice', 'asset', 'map', ...(fresh ? [] : ['take'])]) if (existsSync(join(from, d))) await cp(join(from, d), join(to, d), { recursive: true }); }
+  const p = Projects.get(id); if (!p.script) throw oops('Finish this video first. Then it can be made in another shape.'); const { id: _, ...x } = structuredClone(p), brief = cleanBrief({ ...p.brief, ...presetOf(preset, p.brief), ...(preset ? {} : { length: p.brief.length }) });
+  const other = isShort(brief) !== isShort(p.brief), fresh = !!again && String(viewportOf(brief)) !== String(viewportOf(p.brief)), n = Projects.create({ source: p.source, brief }), from = dirOf(p.id), to = dirOf(n.id);
+  try { for (const d of ['voice', 'asset', 'map', ...(fresh || other ? [] : ['take'])]) if (existsSync(join(from, d))) await cp(join(from, d), join(to, d), { recursive: true }); }
   catch (e) { Projects.remove(n.id); throw new Error(`The copy could not be made. ${/ENOSPC/.test(e.message) ? 'The disk is full.' : e.message}`, { cause: e }); }
   for (const k of ['scenes', 'script', 'app', 'atlas', 'know', 'idea', 'ideas', 'watch', 'seen', 'home', 'front', 'still', 'report', 'fitted']) if (x[k] !== undefined) n[k] = x[k];
   // Much less time to fill: the words are brought closer to it and recorded before anything else.
@@ -65,5 +65,7 @@ export async function copy(id, { preset, again, name }) {
   Object.assign(n, { name: String(name || p.name).replace(/\s+/g, ' ').trim().slice(0, 60) || p.name, named: true, log: [], error: null, ask: null, ...(less ? { fitted: false, cut: false, stage: 'voice', state: 'stopped' } : { cut: true, stage: 'render', state: 'done' }) });
   // Filmed again: the storyboard is kept and waits for a yes, and the words are written from the new footage.
   if (fresh) { n.scenes = n.scenes.map((s) => ({ ...s, take: null, steps: [], stale: false, stuck: '', reviewed: undefined })); Object.assign(n, { script: null, fitted: false, cut: false, report: null, stage: 'plan', state: 'ask', ask: { what: 'plan' } }); }
+  // A short is a film of its own, not a long one squeezed: it gets an idea, a storyboard and words of its own. The app is known.
+  if (other) { for (const k of ['idea', 'ideas', 'watch', 'seen', 'tale', 'script', 'report']) delete n[k]; Object.assign(n, { scenes: [], script: null, fitted: false, cut: false, stage: 'plan', state: 'stopped', ask: null }); }
   return Projects.save(n);
 }

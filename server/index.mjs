@@ -99,7 +99,7 @@ on('POST', '/api/projects/:id/hand', async ({ p, b }) => { await studio.hand(p.i
 const idle = (id) => { if (studio.busy() === id) throw oops('Wait until this step is done.', 409); return Projects.get(id); };
 on('POST', '/api/projects/:id/undo', ({ p, b }) => { idle(p.id); return full(edit.undo(p.id, !!b.redo)); });
 on('PUT', '/api/projects/:id/name', ({ p, b }) => { const x = Projects.get(p.id), name = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!name) throw oops('A video needs a name.'); x.name = name; x.named = true; return full(Projects.save(x)); });
-on('POST', '/api/projects/:id/copy', async ({ p, b }) => { idle(p.id); if (b.preset && !Object.hasOwn(PRESETS, b.preset)) throw oops('There is no such platform.'); const n = await edit.copy(p.id, { preset: b.preset, again: !!b.again, name: b.name }); if (n.state === 'stopped' && !studio.busy()) studio.go(n.id, 'voice'); return full(n); });
+on('POST', '/api/projects/:id/copy', async ({ p, b }) => { idle(p.id); if (b.preset && !Object.hasOwn(PRESETS, b.preset)) throw oops('There is no such platform.'); const n = await edit.copy(p.id, { preset: b.preset, again: !!b.again, name: b.name }); if (n.state === 'stopped' && !studio.busy()) studio.go(n.id); return full(n); });
 // A line comes, goes or gets new words from the AI. at: "scene.line".
 on('POST', '/api/projects/:id/line', async ({ p, b }) => {
   const x = idle(p.id); if (!x.script) throw oops('There is no script yet.');

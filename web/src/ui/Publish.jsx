@@ -1,7 +1,7 @@
 // Where a finished video leaves the studio: the file, the text and the picture that go with it, and other versions of it.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CopyPlus, Copy, Download, Image as ImageIcon, RefreshCw } from 'lucide-react';
-import { PRESETS, STYLES, frameSize, presetOf, viewportOf } from '../../../shared/options.js';
+import { PRESETS, STYLES, frameSize, isShort, presetOf, viewportOf } from '../../../shared/options.js';
 import { chapters, srt, timeline, vtt } from '../../../shared/timeline.js';
 import { filmOf, poster } from '../../../shared/compose.js';
 import { call, clock, go, openFilm, take, toast, upload, useStore } from '../lib/api.js';
@@ -47,9 +47,9 @@ function Kit({ p, tl, locked }) {
 function About({ value, save, ...p }) { const [v, setV] = useState(value || ''), r = useRef(null); useEffect(() => { if (document.activeElement !== r.current) setV(value || ''); }, [value]); return <textarea ref={r} {...p} className="inp area about-t" rows={8} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => v.trim() !== (value || '').trim() && save(v)} />; }
 
 function Another({ p }) {
-  const here = p.brief.preset, all = Object.entries(PRESETS).filter(([k]) => k !== here && k !== 'custom'), other = all.find(([, v]) => v.aspect && v.aspect !== p.brief.aspect)?.[0] || all[0][0], [to, setTo] = useState(other), [again, setAgain] = useState(true), [busy, setBusy] = useState(false), brief = { ...p.brief, ...presetOf(to) };
-  const reshape = p.source.kind !== 'program' && String(viewportOf(brief)) !== String(viewportOf(p.brief)), make = async () => { setBusy(true); const r = await go(() => call(`/api/projects/${p.id}/copy`, 'POST', { preset: to, again: reshape && again, name: `${p.name}, ${PRESETS[to].name}`.slice(0, 60) })); setBusy(false); if (r) { openFilm(r.id); toast(r.ask ? 'The storyboard is ready. Record it to fill the new shape.' : 'A copy to change as you like. The first video stays as it is.'); } };
-  return <><h4><CopyPlus size={13} aria-hidden="true" />Another version</h4><Field label="For" hint="The same story and look, in the shape and size that place wants. This video stays as it is.">{(id, h) => <Select id={id} aria-describedby={h} value={to} onChange={setTo} options={all.map(([k, v]) => [k, `${v.name}${v.aspect ? ` (${v.aspect})` : ''}`])} />}</Field>
+  const here = p.brief.preset, all = Object.entries(PRESETS).filter(([k]) => k !== here && k !== 'custom'), other = all.find(([, v]) => v.aspect && v.aspect !== p.brief.aspect)?.[0] || all[0][0], [to, setTo] = useState(other), [again, setAgain] = useState(true), [busy, setBusy] = useState(false), brief = { ...p.brief, ...presetOf(to, p.brief) }, anew = isShort(brief) !== isShort(p.brief);
+  const reshape = !anew && p.source.kind !== 'program' && String(viewportOf(brief)) !== String(viewportOf(p.brief)), make = async () => { setBusy(true); const r = await go(() => call(`/api/projects/${p.id}/copy`, 'POST', { preset: to, again: reshape && again, name: `${p.name}, ${PRESETS[to].name}`.slice(0, 60) })); setBusy(false); if (r) { openFilm(r.id); toast(anew ? 'It has everything the app is known for. Now it gets an idea and scenes of its own.' : r.ask ? 'The storyboard is ready. Record it to fill the new shape.' : 'A copy to change as you like. The first video stays as it is.'); } };
+  return <><h4><CopyPlus size={13} aria-hidden="true" />Another version</h4><Field label="For" hint={anew ? `${isShort(brief) ? 'A short is' : 'A longer video is'} a film of its own: a new idea, new scenes and new words, from the app as it is known. This video stays as it is.` : 'The same story and look, in the shape and size that place wants. This video stays as it is.'}>{(id, h) => <Select id={id} aria-describedby={h} value={to} onChange={setTo} options={all.map(([k, v]) => [k, `${v.name}${v.aspect ? ` (${v.aspect})` : ''}`])} />}</Field>
     {reshape && <Switch on={again} onChange={setAgain} note="The app fills the picture. Off, the footage you have is used, with more backdrop around it.">Record the app again in that shape</Switch>}<div className="acts"><Btn size="sm" busy={busy} onClick={make}><CopyPlus size={13} />Make it</Btn></div></>;
 }
 

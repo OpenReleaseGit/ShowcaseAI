@@ -45,7 +45,9 @@ test('from a folder to a film', { timeout: 280e3 }, async () => {
     // Asked for while another one is being made: it starts when that one is done.
     await s.call(`${at}/go`, 'POST', { from: 'check' }); const q = await s.call('/api/projects', 'POST', { source: site, brief: { ask: true } }); assert.equal(q.state, 'new'); await s.until(p.id); assert.equal((await s.until(q.id)).ask?.what, 'plan', 'the same code asks for its commands only once'); p = await s.call(at);
     // Another shape: from the same footage, or with the storyboard waiting to be filmed again.
-    const c = await s.call(`${at}/copy`, 'POST', { preset: 'x' }), r = await s.call(`${at}/copy`, 'POST', { preset: 'youtube-short', again: true, name: 'Tidy, short' }); assert.deepEqual([c.state, c.film ?? null, c.scenes.length, c.brief.preset], ['done', null, 2, 'x']); assert.ok(readdirSync(join(s.home, 'docs', 'Projects', c.id, 'take')).length); assert.deepEqual([r.name, r.state, r.ask.what, r.brief.aspect, r.scenes.map((x) => x.take)], ['Tidy, short', 'ask', 'plan', '9:16', [null, null]]);
+    const c = await s.call(`${at}/copy`, 'POST', { preset: 'x' }), r = await s.call(`${at}/copy`, 'POST', { preset: 'instagram-feed', again: true, name: 'Tidy, short' }); assert.deepEqual([c.state, c.film ?? null, c.scenes.length, c.brief.preset], ['done', null, 2, 'x']); assert.ok(readdirSync(join(s.home, 'docs', 'Projects', c.id, 'take')).length); assert.deepEqual([r.name, r.state, r.ask.what, r.brief.aspect, r.scenes.map((x) => x.take)], ['Tidy, short', 'ask', 'plan', '4:5', [null, null]]);
+    // A short is a film of its own, not a long one squeezed.
+    const k = await s.call(`${at}/copy`, 'POST', { preset: 'youtube-short' }); assert.deepEqual([k.brief.style, k.brief.aspect, k.scenes.length, k.script ?? null, k.film ?? null], ['short', '9:16', 0, null, null]);
     await s.call(at, 'DELETE'); await assert.rejects(s.call(at)); assert.ok(existsSync(p.film.file), 'the finished film is kept');
   } finally { await s.close(); }
 });
