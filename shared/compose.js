@@ -2,11 +2,13 @@
 // while editing is what is exported. Sizes are fractions of the frame, so 1080p and 4K look the same, and a tall frame
 // gets type as big as a wide one of the same area.
 import { BACKDROPS, SCALES } from './options.js';
-import { GROW, SET, cursorAt, fitIn, frameAt, placeOn, seatOf, sourceAt, viewAt, winAt } from './timeline.js';
+import { GROW, LIP, SET, cursorAt, fitIn, frameAt, liftOf, panelOf, placeOn, seatOf, sourceAt, viewAt, winAt } from './timeline.js';
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const out = (p) => 1 - (1 - clamp(p)) ** 4, inn = (p) => clamp(p) ** 3;
 const back = (p) => { p = clamp(p); return 1 + 2.1 * (p - 1) ** 3 + 1.1 * (p - 1) ** 2; };
+// Shoots past the mark and swings back to it, the way a thing with weight does.
+const spring = (p) => (p <= 0 ? 0 : p >= 1 ? 1 : 1 - Math.exp(-6.2 * p) * Math.cos(p * 9.6));
 export const FONT = "'Archivo Variable', Archivo, 'Segoe UI', system-ui, sans-serif";
 // The measure everything is sized by: 1080 for a 1920×1080 frame and for a 1080×1920 one.
 export const unit = (W, H) => Math.sqrt(W * H) * 0.75;
@@ -91,6 +93,18 @@ const font = (c, weight, px, stretch = 'normal') => { c.font = `${weight} ${px}p
 // Breaks a line where it fits and evens the rows out, so the last one is never a single word.
 function wrap(c, text, max) { const words = text.split(' '), all = (lim) => { const o = []; let l = ''; for (const w of words) { const t = l ? `${l} ${w}` : w; if (l && c.measureText(t).width > lim) { o.push(l); l = w; } else l = t; } o.push(l); return o; }; const n = all(max).length; let lo = max * 0.4, hi = max; for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; if (all(m).length <= n && all(m).every((l) => c.measureText(l).width <= max)) hi = m; else lo = m; } return all(hi); }
 
+// A title is set letter by letter: each one springs up out of the line and settles, and they leave the way they came.
+const LETTER = 24;
+function letters(c, text, x, y, px, t, { step = LETTER, dur = 560, leave = Infinity, align = 'left', style = 'rise' } = {}) {
+  const full = c.measureText(text).width, X = align === 'center' ? x - full / 2 : x; let run = '', n = 0; const was = c.textAlign; c.textAlign = 'left';
+  for (const g of text) {
+    const at = X + c.measureText(run).width; run += g; if (g === ' ') continue; const i = n++, p = clamp((t - i * step) / dur), q = inn((t - leave - i * 9) / 260); if (p <= 0 || q >= 1) continue;
+    const e = spring(p), w = c.measureText(g).width, a = clamp(p * 5) * (1 - q); c.save(); c.globalAlpha *= a; c.translate(at + w / 2, y - px * 0.35 + (1 - e) * px * (style === 'punch' ? 0.2 : 0.75) - q * px * 0.8); c.rotate((1 - e) * (i % 2 ? 0.22 : -0.22)); const s = style === 'punch' ? 0.2 + 0.8 * e : 0.7 + 0.3 * e; c.scale(s, s); c.fillText(g, -w / 2, px * 0.35); c.restore();
+  }
+  c.textAlign = was; return full;
+}
+// A stroke that draws itself under words, thicker in the middle of its way, as if with a pen.
+function stroke(c, x, y, w, px, p, color) { if (p <= 0) return; const e = out(p), h = px * (0.075 + 0.05 * Math.sin(Math.PI * clamp(p))); c.save(); c.fillStyle = color; c.beginPath(); c.moveTo(x, y + h * 0.4); c.quadraticCurveTo(x + (w * e) / 2, y - h * 0.5, x + w * e, y); c.quadraticCurveTo(x + (w * e) / 2, y + h * 0.9, x, y + h * 0.4); c.fill(); c.restore(); }
 // Words come up out of a line one after the other. t counts from when the first one starts.
 function rise(c, text, x, y, px, t, { step = 70, dur = 620, leave = Infinity, align = 'left', style = 'rise' } = {}) {
   const words = text.split(' '), space = c.measureText(' ').width, full = c.measureText(text).width; let X = align === 'center' ? x - full / 2 : x;
@@ -153,35 +167,79 @@ function spotlight(c, all, t, s, k, U, z, look) {
   c.globalAlpha = g * a; c.lineWidth = (U * 0.0032) / z ** 0.6; c.strokeStyle = look.mark; c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = U * 0.008; rr(c, l, y, w, h, R); c.stroke(); c.restore();
 }
 
+// A small thing that matters comes out of the window, large, and stays inside the frame whatever its place. What it shows goes
+// on living, and the pointer goes along with it. at(rect) says where a part of the window is, area is where it may land.
+const liftNow = (seg, t) => seg.lifts?.find((l) => t >= l.from && t < l.to + 190) || null, panelNow = (seg, t) => seg.panels?.find((l) => t >= l.from && t < l.to + 190) || null;
+// First the pop-up, then the thing in it. Hands over where the pointer belongs.
+function raised(c, W, H, U, seg, t, shown, at, look, area) {
+  const now = liftNow(seg, t), p = lifted(c, W, H, U, seg, panelNow(seg, t), t, shown, at, look, { ...area, panel: true, end: area.gap ? area.gap[0] : area.end, gap: null }), on = p ? ([x, y, w, h]) => { const [a, b] = p([x, y]), [d, e] = p([x + w, y + h]); return [a, b, d - a, e - b]; } : at;
+  return lifted(c, W, H, U, seg, now, t, shown, on, look, { ...area, dim: p ? 0.22 : 0.32 }) || p || (([x, y]) => at([x, y, 0, 0]));
+}
+function lifted(c, W, H, U, seg, l, t, shown, at, look, area) {
+  const pic = l && shown(l.stop);
+  const lip = area.panel ? 0 : LIP, S = l && (area.panel ? panelOf : liftOf)(l.rect, seg.size, [W, H], area.short); if (!S || !pic || Math.abs(pic.width / pic.height / (seg.size[0] / seg.size[1]) - 1) > 0.03) return null;
+  const x0 = Math.max(0, l.rect[0] - lip), y0 = Math.max(0, l.rect[1] - lip), w0 = Math.min(seg.size[0], l.rect[0] + l.rect[2] + lip) - x0, h0 = Math.min(seg.size[1], l.rect[1] + l.rect[3] + lip) - y0, [bx, by, bw, bh] = at([x0, y0, w0, h0]), out1 = clamp((t - l.to) / 190), e = t < l.to ? spring((t - l.from) / (area.panel ? 620 : 460)) : 1 - glide(out1), a = Math.min(clamp((t - l.from) / 90), 1 - inn(out1));
+  const w = w0 * S, h = h0 * S, m = U * 0.035, cx = clamp(bx + bw / 2, m + w / 2, W - m - w / 2); let cy = by + bh / 2; cy = clamp(cy, area.top + h / 2, area.end - h / 2); if (area.gap && cy + h / 2 > area.gap[0] && cy - h / 2 < area.gap[1]) cy = cy < (area.gap[0] + area.gap[1]) / 2 ? area.gap[0] - h / 2 : Math.min(area.end - h / 2, area.gap[1] + h / 2);
+  const tilt = area.panel ? 0 : Math.sin((t - l.from) / 520) * 0.006, ww = bw + (w - bw) * e, hh = bh + (h - bh) * e, X = bx + bw / 2 + (cx - bx - bw / 2) * e - ww / 2, Y = by + bh / 2 + (cy - by - bh / 2) * e - hh / 2, r = Math.min(U * 0.016, hh * 0.3), kx = pic.width / seg.size[0];
+  c.save(); c.globalAlpha *= (area.dim ?? 0.4) * a; c.fillStyle = '#05060a'; c.fillRect(0, 0, W, H); c.restore();
+  c.save(); c.globalAlpha *= a; c.translate(X + ww / 2, Y + hh / 2); c.rotate(tilt * e); c.translate(-X - ww / 2, -Y - hh / 2); shadow(c, X, Y, ww, hh, r, U); c.save(); rr(c, X, Y, ww, hh, r); c.clip(); c.drawImage(pic, x0 * kx, y0 * kx, w0 * kx, h0 * kx, X, Y, ww, hh); c.restore();
+  if (!area.panel) { c.lineWidth = U * 0.0042; c.strokeStyle = look.mark === '#14161a' ? '#ffd84d' : look.mark; rr(c, X, Y, ww, hh, r); c.stroke(); } c.restore();
+  // Over the lifted thing the pointer moves as large as the thing is. The further away it gets, the more it is where it was.
+  return ([px, py]) => { const qx = clamp(px, x0, x0 + w0), qy = clamp(py, y0, y0 + h0), [ax, ay] = at([qx, qy, 0, 0]), [ox, oy] = at([px, py, 0, 0]), near = 1 - clamp(Math.hypot(px - qx, py - qy) / 110); return [ox + (X + ((qx - x0) / w0) * ww - ax) * near, oy + (Y + ((qy - y0) / h0) * hh - ay) * near]; };
+}
+
 // ---------- A short ----------
+// What lies around the window: the app itself, far out of focus, in its own colours.
+let soft1 = null, soft2 = null; const board = (w, h) => { const b = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(w, h); b.width = w; b.height = h; return b; };
+function haze(c, W, H, im, look, t) {
+  if (!im) { backdrop(c, W, H, look); return; } soft1 ||= board(18, 32); soft2 ||= board(72, 128); const a = soft1.getContext('2d'), b = soft2.getContext('2d'), s = Math.max(18 / im.width, 32 / im.height) * (1.25 + 0.05 * Math.sin(t / 1900)), w = im.width * s, h = im.height * s;
+  a.imageSmoothingQuality = b.imageSmoothingQuality = 'high'; a.drawImage(im, (18 - w) / 2, (32 - h) / 2, w, h); b.drawImage(soft1, 0, 0, 72, 128); c.drawImage(soft2, -W * 0.03, -H * 0.03, W * 1.06, H * 1.06); c.fillStyle = look.base; c.save(); c.globalAlpha *= 0.72; c.fillRect(0, 0, W, H); c.restore();
+}
 // The app fills the frame. Every cut lands with a small push, and nothing around the window asks for attention.
-function filled(c, W, H, x, take, at, im, v, t, { low, extra } = {}) {
-  const { look, film, U } = x, kick = 1 + 0.05 * (1 - out(t / 260)), s = placeOn(W, H, take.size, { ...v, z: v.z * kick }, low), k = s.z, r = s.w < W * 1.02 ? U * 0.02 : U * 0.0125; backdrop(c, W, H, look, { x: 0.5, y: 0.5, z: 1 + (v.z - 1) * 0.3 }, film.art);
-  const o = holder(take, at, im, s, k); shadow(c, o.x, o.y, o.w, o.h, r, U); c.save(); rr(c, o.x, o.y, o.w, o.h, r); c.clip(); c.fillStyle = groundOf(film); c.fillRect(o.x, o.y, o.w, o.h); put(c, im, o); extra?.(s, k, o); c.restore();
+function filled(c, W, H, x, take, at, im, v, t, { low, extra, after } = {}) {
+  const { look, film, U } = x, kick = 1 - 0.05 * (1 - out(t / 260)), s = placeOn(W, H, take.size, { ...v, z: v.z * kick }, low), k = s.z, r = s.w < W * 1.02 ? U * 0.02 : U * 0.0125; film.look.image || film.look.stops ? backdrop(c, W, H, look, undefined, film.art) : haze(c, W, H, im, look, at);
+  const o = holder(take, at, im, s, k); shadow(c, o.x, o.y, o.w, o.h, r, U); c.save(); rr(c, o.x, o.y, o.w, o.h, r); c.clip(); c.fillStyle = groundOf(film); c.fillRect(o.x, o.y, o.w, o.h); put(c, im, o); extra?.(s, k, o); c.restore(); after?.(s, k);
 }
 // The question of the film stands there from the very first frame, which is also what the video is picked by.
 function shout(c, W, H, U, text, t, end, look) {
-  if (!text) return; const max = W * 0.84, a = clamp((end - t) / 160); let px = U * 0.105, rows; for (; px > U * 0.05; px *= 0.94) { font(c, 840, px); rows = wrap(c, text, max); if (rows.length <= 3 && rows.every((r) => c.measureText(r).width <= max)) break; }
-  const s = 1 + 0.06 * (1 - back(t / 320)), y0 = H * (tall(W, H) ? 0.165 : 0.08) + px, high = rows.length * px * 1.08; c.save(); c.globalAlpha = a; const g = c.createLinearGradient(0, 0, 0, y0 + high + px * 1.4); g.addColorStop(0, 'rgba(8,9,12,.9)'); g.addColorStop(0.78, 'rgba(8,9,12,.62)'); g.addColorStop(1, 'rgba(8,9,12,0)'); c.fillStyle = g; c.fillRect(0, 0, W, y0 + high + px * 1.4);
-  c.translate(W / 2, y0 + high / 2); c.scale(s, s); c.translate(-W / 2, -y0 - high / 2); c.textAlign = 'center'; c.lineJoin = 'round'; rows.forEach((r, i) => { const y = y0 + i * px * 1.08; c.fillStyle = i === rows.length - 1 && look.mark !== '#14161a' ? look.mark : '#fff'; c.fillText(r, W / 2, y); }); c.restore();
+  if (!text) return; const max = W * 0.84; let px = U * 0.105, rows; for (; px > U * 0.05; px *= 0.94) { font(c, 840, px); rows = wrap(c, text, max); if (rows.length <= 3 && rows.every((r) => c.measureText(r).width <= max)) break; }
+  const y0 = H * (tall(W, H) ? 0.165 : 0.08) + px, high = rows.length * px * 1.08, a = clamp((end - t) / 200); c.save(); const g = c.createLinearGradient(0, 0, 0, y0 + high + px * 1.4); g.addColorStop(0, 'rgba(8,9,12,.92)'); g.addColorStop(0.78, 'rgba(8,9,12,.72)'); g.addColorStop(1, 'rgba(8,9,12,0)'); c.globalAlpha = a; c.fillStyle = g; c.fillRect(0, 0, W, y0 + high + px * 1.4); c.globalAlpha = 1;
+  // Every word is there at once, then each takes its turn to jump, a pen draws under the last row, and they fly off upwards.
+  const space = c.measureText(' ').width, mark1 = look.mark === '#14161a' ? '#ffd84d' : look.mark; let n = 0; const count = text.split(' ').length;
+  rows.forEach((r, k) => { const y = y0 + k * px * 1.08, w0 = c.measureText(r).width, final = k === rows.length - 1; let X = W / 2 - w0 / 2; if (final) stroke(c, X, y + px * 0.2, w0, px, (t - 240) / 420, mark1);
+    for (const w of r.split(' ')) { const ww = c.measureText(w).width, i = n++, p = clamp((t - i * 85) / 420), hop = Math.sin(Math.PI * Math.min(1, p * 1.6)) * (p < 0.625 ? 1 : 0), q = inn((t - end + 260 - (count - i) * 10 + count * 10) / 230), idle = Math.sin(t / 300 + i * 1.1) * px * 0.014; if (q < 1) { c.save(); c.globalAlpha = 1 - q; c.translate(X + ww / 2, y - px * 0.34 - hop * px * 0.13 + idle - q * px * 1.6); c.rotate(hop * (i % 2 ? 0.05 : -0.05)); const s = 1 + hop * 0.07; c.scale(s, s); c.fillStyle = final ? mark1 : '#fff'; c.textAlign = 'center'; c.fillText(w, 0, px * 0.34); c.restore(); } X += ww + space; } });
+  c.restore();
 }
 // Who it was about, at the end, small enough not to stop the loop.
 function tag(c, W, H, U, film, t) {
-  const px = U * 0.046, small = px * 0.72, a = out(t / 240); font(c, 780, px); const w1 = c.measureText(film.name).width; font(c, 540, small); const w2 = film.link ? c.measureText(film.link).width : 0, w = Math.min(W * 0.86, Math.max(w1, w2) + px * 1.5), h = px * (film.link ? 2.75 : 1.8), x = W / 2 - w / 2, y = H * (tall(W, H) ? 0.165 : 0.08);
-  c.save(); c.globalAlpha = a; c.translate(0, (1 - a) * -px); c.fillStyle = 'rgba(12,13,15,.9)'; rr(c, x, y, w, h, px * 0.5); c.fill(); c.textAlign = 'center'; font(c, 780, px); c.fillStyle = '#fff'; c.fillText(film.name, W / 2, y + px * 1.24); if (film.link) { font(c, 540, small); c.fillStyle = 'rgba(255,255,255,.74)'; c.fillText(film.link, W / 2, y + px * 2.2, W * 0.8); } c.restore();
+  const px = U * 0.046, small = px * 0.72, a = out(t / 240); font(c, 780, px); const w1 = c.measureText(film.name).width; font(c, 540, small); const w2 = film.link ? c.measureText(film.link).width : 0, w = Math.min(W * 0.86, Math.max(w1, w2) + px * 1.5), h = px * (film.link ? 2.75 : 1.8), x = W / 2 - w / 2, y = H * (tall(W, H) ? 0.075 : 0.04), e = spring(t / 480);
+  c.save(); c.globalAlpha = a; c.translate(W / 2, y + h / 2); c.scale(0.6 + 0.4 * e, 0.6 + 0.4 * e); c.rotate((1 - e) * -0.12); c.translate(-W / 2, -y - h / 2); c.fillStyle = 'rgba(12,13,15,.9)'; rr(c, x, y, w, h, px * 0.5); c.fill(); c.textAlign = 'center'; font(c, 780, px); c.fillStyle = '#fff'; c.fillText(film.name, W / 2, y + px * 1.24); if (film.link) { font(c, 540, small); c.fillStyle = 'rgba(255,255,255,.74)'; c.fillText(film.link, W / 2, y + px * 2.2, W * 0.8); } c.restore();
 }
 function brief(c, W, H, seg, t, x) {
   const { look, picture, film, U } = x;
   if (seg.kind !== 'scene') {
     const now = reelAt(seg, null, t), shot = now && film.shots[now.r.shot]; if (shot) { const age = t - now.r.at, [vx, vy, vz] = now.r.v; filled(c, W, H, x, shot, now.t, picture(shot.id, frameAt(shot.frames, now.t)), { x: vx, y: vy, z: vz * (1 + age * 0.000028) }, seg.kind === 'open' && !now.i ? 1e4 : age, { low: true }); }
-    if (seg.kind === 'open') shout(c, W, H, U, seg.line, t + 320, seg.dur + 320, look); else tag(c, W, H, U, film, t); return;
+    if (seg.kind === 'open') shout(c, W, H, U, seg.line, t, seg.dur, look); else tag(c, W, H, U, film, t); return;
   }
   const { take } = x, fx = film.fx || {}, v = viewAt(seg, take, t), src = sourceAt(seg, t), hop = seg.cam.findLast((m) => m.from <= t && (m.jump || m.from === m.to)), pic = picture(take.id, frameAt(take.frames, src.t));
   filled(c, W, H, x, take, src.t, pic, v, Math.min(hop ? t - hop.from : 1e4, src.clip?.cut ? t - src.clip.at : 1e4), { extra: (s, k) => {
-    spotlight(c, seg.focus, t, s, k, U * 1.5, 1, look); const cur = cursorAt(take, src.t); if (!cur) return; let press = 0; const size = (U / 1080) * 2.7 * (fx.size || 1), X = s.x + cur[0] * k, Y = s.y + cur[1] * k;
-    for (const h of seg.clicks) { const age = t - h.at; if (age < -90 || age > 620) continue; press = Math.max(press, age < 0 ? 1 + age / 90 : clamp(1 - age / 160)); if (age >= 0 && fx.click !== false) { const at = cursorAt(take, h.t); clickMark(c, s.x + at[0] * k, s.y + at[1] * k, out(age / 620), U * 2, fx.clickStyle, fx.color || '#ff4d3d'); } }
+    spotlight(c, seg.focus, t, s, k, U * 1.5, 1, look);
+  }, after: (s, k) => {
+    const at = ([x, y, w, h]) => [s.x + x * k, s.y + y * k, w * k, h * k], map = raised(c, W, H, U, seg, t, (stop) => (stop < src.t ? picture(take.id, frameAt(take.frames, stop)) : pic), at, look, { short: true, top: H * 0.07, end: H * 0.88, gap: seg.pops?.some((q) => t >= q.at && t < q.to) ? [H * 0.55, H * 0.74] : film.captions ? [H * 0.575, H * 0.69] : null });
+    const cur = cursorAt(take, src.t); if (!cur) return; let press = 0; const size = (U / 1080) * 2.7 * (fx.size || 1), [X, Y] = map(cur);
+    for (const h of seg.clicks) { const age = t - h.at; if (age < -90 || age > 620) continue; press = Math.max(press, age < 0 ? 1 + age / 90 : clamp(1 - age / 160)); if (age >= 0 && fx.click !== false) clickMark(c, ...map(cursorAt(take, h.t)), out(age / 620), U * 2, fx.clickStyle, fx.color || '#ff4d3d'); }
     pointer(c, X, Y, size, press, fx.cursor || 'arrow');
   } });
+}
+
+// The camera works in the frame's own space: looking at a spot in the window moves everything around it. This is the spot of
+// the frame that ends up in its middle. A slight push-in keeps the title in view; only a real close-up may leave it behind.
+const middle = (W, H, s, k, v) => { const near = clamp((v.z - 1) / 0.25); return [0.5 + ((s.x + v.x * k) / W - 0.5) * near, Math.min(0.5 + ((s.y + v.y * k) / H - 0.5) * near, 0.5 / v.z + 0.03 + clamp((v.z - 1.06) / 0.2))]; };
+// Where a part of the window is in the frame at a moment, for everything that must not leave it.
+export function whereIs(film, T, W, H) {
+  const seg = film.tl.segs.findLast((g) => g.at <= T), t = T - seg.at, U = unit(W, H); if (seg.kind !== 'scene') return null; const v = viewAt(seg, film.shots[seg.id], t);
+  if (film.tl.short) { const s = placeOn(W, H, seg.size, v); return ([x, y, w, h]) => [s.x + x * s.z, s.y + y * s.z, w * s.z, h * s.z]; }
+  const s = seat(W, H, seg.size, U, bar(film, U), under(film)), k = s.w / seg.size[0], [px, py] = middle(W, H, s, k, v); return ([x, y, w, h]) => [W / 2 + (s.x + x * k - px * W) * v.z, H / 2 + (s.y + y * k - py * H) * v.z, w * k * v.z, h * k * v.z];
 }
 
 function scene(c, W, H, seg, t, x) {
@@ -192,11 +250,7 @@ function scene(c, W, H, seg, t, x) {
       g.imageSmoothingQuality = 'high'; g.textBaseline = 'alphabetic'; scene(g, W, H, seg, t, { ...x, flat: true }); c.save(); c.globalAlpha = glide(t / seg.enter); c.drawImage(top, 0, 0); c.restore(); return;
     }
   }
-  const { take, look, picture, film, U } = x, fx = film.fx || {}, top = bar(film, U), s = seat(W, H, seg.size, U, top, under(film)), v = viewAt(seg, take, t), k = s.w / seg.size[0], go = passage(seg.trans || 'rise', t, seg, W, H, s, film, U);
-  // The camera works in the frame's own space: looking at a spot in the window moves everything around it.
-  const ax = (s.x + v.x * k) / W, ay = (s.y + v.y * k) / H, near = clamp((v.z - 1) / 0.25), px = 0.5 + (ax - 0.5) * near,
-    // A slight push-in keeps the title in view; only a real close-up may leave it behind.
-    py = Math.min(0.5 + (ay - 0.5) * near, 0.5 / v.z + 0.03 + clamp((v.z - 1.06) / 0.2));
+  const { take, look, picture, film, U } = x, fx = film.fx || {}, top = bar(film, U), s = seat(W, H, seg.size, U, top, under(film)), v = viewAt(seg, take, t), k = s.w / seg.size[0], go = passage(seg.trans || 'rise', t, seg, W, H, s, film, U), [px, py] = middle(W, H, s, k, v);
   backdrop(c, W, H, look, { x: px, y: py, z: v.z }, film.art);
   c.save(); c.translate(W / 2, H / 2); c.scale(v.z, v.z); c.translate(-px * W, -py * H);
   c.save(); c.globalAlpha = go.a; const [mx, my] = go.piv ? [s.x + s.w / 2, s.y + s.h / 2] : [W / 2, H / 2]; c.translate(mx + go.dx, my + go.dy); if (go.rot) c.rotate(go.rot); c.scale(go.sc, go.sc); c.translate(-mx, -my);
@@ -206,7 +260,7 @@ function scene(c, W, H, seg, t, x) {
   if (src.clip?.cut && t - src.clip.at < 240 && src.i) { const was = picture(take.id, frameAt(take.frames, seg.clips[src.i - 1].b)); if (was) { const a = c.globalAlpha; c.globalAlpha = a * (1 - (t - src.clip.at) / 240); put(c, was, o); c.globalAlpha = a; } }
   if (top) chrome(c, o, top, U, film, film.colors?.ground ? 0.2126 * film.colors.ground[0] + 0.7152 * film.colors.ground[1] + 0.0722 * film.colors.ground[2] < 110 : false);
   spotlight(c, seg.focus, t, s, k, U, v.z, look);
-  const cur = cursorAt(take, src.t), hits = seg.clicks.filter((h) => t >= h.at - 90 && t - h.at < 620); let press = 0;
+  const up = !x.flat && (liftNow(seg, t) || panelNow(seg, t)), cur = up ? null : cursorAt(take, src.t), hits = seg.clicks.filter((h) => t >= h.at - 90 && t - h.at < 620); let press = 0;
   if (cur) {
     const cx = s.x + cur[0] * k, cy = s.y + cur[1] * k, size = ((U / 1080) * 1.75 * (fx.size || 1)) / v.z ** 0.45;
     if (fx.halo && fx.cursor !== 'none') { c.save(); c.fillStyle = alpha(fx.color || '#ff4d3d', 0.2); c.beginPath(); c.arc(cx, cy, size * 17, 0, 7); c.fill(); c.restore(); }
@@ -216,8 +270,13 @@ function scene(c, W, H, seg, t, x) {
   }
   c.restore(); c.restore();
   const back0 = 1 - clamp((v.z - 1.04) / 0.1); // close up there is no room for the title, and half of one is worse than none
-  if (seg.title && back0 > 0) { const size = U * 0.036; font(c, 680, size); c.fillStyle = look.ink; c.textAlign = 'left'; c.globalAlpha = (1 - go.l) * back0; rise(c, seg.title, s.x + U * 0.004, s.y - top - U * 0.03, size, t - (seg.trans === 'grow' ? 380 : 120), { dur: 560, style: 'rise' }); c.globalAlpha = 1; }
+  if (seg.title && back0 > 0) { const size = U * 0.036, from = t - (seg.trans === 'grow' ? 380 : 120), x0 = s.x + U * 0.004, y0 = s.y - top - U * 0.03; font(c, 680, size); c.fillStyle = look.ink; c.textAlign = 'left'; c.globalAlpha = (1 - go.l) * back0; const w = letters(c, seg.title, x0, y0, size, from, { step: 20, style: film.title }); if (from < 2600) stroke(c, x0, y0 + size * 0.26, w, size, clamp((from - 300) / 600) * (1 - inn((from - 2100) / 400)), look.mark); c.globalAlpha = 1; }
   c.restore();
+  // Drawn over everything else, in the frame's own measure, so it can't be cut off wherever the camera is.
+  if (up) {
+    const at = ([a, b, w, h]) => [W / 2 + (s.x + a * k - px * W) * v.z, H / 2 + (s.y + b * k - py * H) * v.z, w * k * v.z, h * k * v.z], map = raised(c, W, H, U, seg, t, (stop) => (stop < src.t ? picture(take.id, frameAt(take.frames, stop)) : pic), at, look, { top: H * 0.03, end: H * (under(film) ? 0.85 : 0.96) }), p = cursorAt(take, src.t);
+    if (p) { let press = 0; for (const h of seg.clicks) { const age = t - h.at; if (age < -90 || age > 620) continue; press = Math.max(press, age < 0 ? 1 + age / 90 : clamp(1 - age / 160)); if (age >= 0 && fx.click !== false) clickMark(c, ...map(cursorAt(take, h.t)), out(age / 620), U * 1.2, fx.clickStyle, fx.color || '#ff4d3d'); } pointer(c, ...map(p), (U / 1080) * 1.75 * (fx.size || 1) * v.z ** 0.55, press, fx.cursor || 'arrow'); }
+  }
 }
 
 // Which picture the title card shows at a moment of its little reel.
@@ -249,10 +308,10 @@ function card(c, W, H, seg, t, x) {
   if (open) {
     const D = seg.dur - (hot && hot + 200); if (hot) t -= hot + 200; if (hot && t < 0) return;
     font(c, 780, size, 'normal'); let px = size; const fit = Math.min(1, max / Math.max(...seg.title.split(' ').map((w) => c.measureText(w).width))); px *= fit; font(c, 780, px); const rows = wrap(c, seg.title, max), small = U * 0.041; font(c, 480, small); const sub = seg.line ? wrap(c, seg.line, max) : [], high = rows.length * px * 1.02 + sub.length * small * 1.3 + U * 0.03; let y = mid - high / 2 + px * 0.82;
-    rows.forEach((l, i) => { font(c, 780, px); c.fillStyle = look.ink; rise(c, l, L, y, px, t - 200 - i * 90, { leave: D - 480 - 200, style: film.title }); y += px * 1.02; }); y += U * 0.03 - px * 0.82 + small * 0.6; sub.forEach((l, i) => { font(c, 480, small); c.fillStyle = look.soft; rise(c, l, L, y, small, t - 620 - i * 80, { step: 36, leave: D - 420 - 620 }); y += small * 1.3; });
+    rows.forEach((l, i) => { font(c, 780, px); c.fillStyle = look.ink; letters(c, l, L, y, px, t - 200 - i * 140, { leave: D - 520 - 200 - i * 140, style: film.title, step: 34 }); y += px * 1.02; }); { const w = Math.max(...rows.map((l) => c.measureText(l).width)); stroke(c, L, y - px * 0.82, w, px, clamp((t - 560) / 620) * (1 - inn((t - D + 620) / 300)), look.mark); } y += U * 0.03 - px * 0.82 + small * 0.6; sub.forEach((l, i) => { font(c, 480, small); c.fillStyle = look.soft; rise(c, l, L, y, small, t - 620 - i * 80, { step: 36, leave: D - 420 - 620 }); y += small * 1.3; });
   } else {
     if (seg.trans === 'grow') t -= 520; // not while the window is still passing by
-    const big = U * 0.074, small = U * 0.036; font(c, 740, big); const rows = wrap(c, seg.line || film.name, max); let y = mid - ((rows.length - 1) * big * 1.08) / 2 - U * 0.01; rows.forEach((l, i) => { font(c, 740, big); c.fillStyle = look.ink; rise(c, l, L, y, big, t - 240 - i * 90); y += big * 1.08; });
+    const big = U * 0.074, small = U * 0.036; font(c, 740, big); const rows = wrap(c, seg.line || film.name, max); let y = mid - ((rows.length - 1) * big * 1.08) / 2 - U * 0.01; rows.forEach((l, i) => { font(c, 740, big); c.fillStyle = look.ink; const w = letters(c, l, L, y, big, t - 240 - i * 160, { step: 26, style: film.title }); if (i === rows.length - 1) stroke(c, L, y + big * 0.2, w, big, (t - 760 - i * 160) / 620, look.mark); y += big * 1.08; }); y += big * 0.16;
     font(c, 560, small); c.fillStyle = look.soft; if (seg.line) rise(c, film.name, L, y - big * 0.22 + small, small, t - 700); if (film.link) { font(c, 480, small * 0.86); rise(c, film.link, L, y - big * 0.22 + small * (seg.line ? 2.5 : 1), small, t - 820); }
   }
 }
@@ -262,34 +321,41 @@ const capEdge = (W, H, pos) => (pos === 'top' ? H * (tall(W, H) ? 0.11 : 0.05) :
 function caption(c, W, H, U, cues, T, o = {}) {
   const q = cues.find((x) => T >= x.at && T < x.end); if (!q) return; const style = o.style || 'box', px = U * 0.034 * (o.scale || 1) * (style === 'minimal' ? 0.9 : 1), text = q.words.map((w) => w.w).join(' '), weight = style === 'box' ? 600 : style === 'minimal' ? 500 : 780; font(c, weight, px); c.textAlign = 'left';
   const rows = wrap(c, text, W * (wide(W, H) ? 0.62 : 0.84)), most = Math.max(...rows.map((r) => c.measureText(r).width)), pad = px * 0.62, h = rows.length * px * 1.32 + pad * 1.1, edge = capEdge(W, H, o.pos), y = o.pos === 'top' ? edge : o.pos === 'middle' ? edge - h / 2 : edge - h, p = out((T - q.at) / 170), now = q.words.findLastIndex((w) => T >= w.at), accent = o.color || '#ff4d3d';
-  c.save(); c.globalAlpha = p; c.lineJoin = 'round';
-  if (style === 'box') { c.fillStyle = 'rgba(12,13,15,.86)'; rr(c, W / 2 - most / 2 - pad, y, most + pad * 2, h, px * 0.42); c.fill(); }
-  let i = 0; const space = c.measureText(' ').width;
-  rows.forEach((r, k) => {
-    let X = W / 2 - c.measureText(r).width / 2; const Y = y + pad * 0.55 + px * (0.98 + k * 1.32);
-    for (const w of r.split(' ')) {
-      const ww = c.measureText(w).width, said = T >= q.words[i].at;
-      if (style === 'box') { c.fillStyle = said ? '#fff' : 'rgba(255,255,255,.5)'; c.fillText(w, X, Y); }
-      else if (style === 'minimal') { c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = px * 0.3; c.shadowOffsetY = px * 0.05; c.fillStyle = '#fff'; c.fillText(w, X, Y); }
-      else {
-        if (style === 'pop' && i === now) { c.fillStyle = accent; rr(c, X - px * 0.16, Y - px * 0.95, ww + px * 0.32, px * 1.26, px * 0.22); c.fill(); }
-        c.lineWidth = px * 0.2; c.strokeStyle = 'rgba(12,13,15,.92)'; if (!(style === 'pop' && i === now)) c.strokeText(w, X, Y);
-        c.fillStyle = style === 'outline' && i === now ? '#ffd84d' : '#fff'; c.fillText(w, X, Y);
-      }
-      X += ww + space; i++;
-    }
+  const loud = style === 'pop' || style === 'outline', first = q.words[0].at; c.save(); c.globalAlpha = loud ? 1 : p; c.lineJoin = 'round';
+  if (style === 'box') { const e = 0.86 + 0.14 * spring((T - q.at) / 380), w = (most + pad * 2) * e; c.fillStyle = 'rgba(12,13,15,.86)'; rr(c, W / 2 - w / 2, y, w, h, px * 0.42); c.fill(); }
+  // Where every word stands, so that the coloured field can slide from one to the next.
+  let i = 0; const space = c.measureText(' ').width, spots = []; rows.forEach((r, k) => { let X = W / 2 - c.measureText(r).width / 2; const Y = y + pad * 0.55 + px * (0.98 + k * 1.32); for (const w of r.split(' ')) { const ww = c.measureText(w).width; spots.push({ w, X, Y, ww, at: q.words[i++].at }); X += ww + space; } });
+  if (style === 'pop' && now >= 0) { const b = spots[now], a0 = spots[now - 1], e = a0 && a0.Y === b.Y ? spring((T - b.at) / 300) : 1, grow = 1 + 0.12 * (1 - spring((T - b.at) / 340)), x = a0 && e < 1 && a0.Y === b.Y ? a0.X + (b.X - a0.X) * e : b.X, w = a0 && a0.Y === b.Y ? a0.ww + (b.ww - a0.ww) * e : b.ww, hh = px * 1.26 * grow; c.fillStyle = accent; rr(c, x - px * 0.16, b.Y - px * 0.32 - hh / 2, w + px * 0.32, hh, px * 0.22); c.fill(); }
+  spots.forEach(({ w, X, Y, ww, at }, n) => {
+    const said = T >= at, age = T - at, e = spring((loud ? age + (at === first ? 60 : 0) : T - q.at - n * 26) / (loud ? 380 : 420)); if (loud && !said) return;
+    c.save(); c.translate(X + ww / 2, Y - px * 0.34); if (loud) { c.globalAlpha = clamp((age + 40) / 70); c.translate(0, (1 - e) * px * 0.5); c.rotate((1 - e) * (n % 2 ? 0.12 : -0.12)); const s = (0.55 + 0.45 * e) * (n === now ? 1.05 : 1); c.scale(s, s); } else { c.globalAlpha *= clamp(e * 1.6); c.translate(0, (1 - e) * px * 0.42); if (n === now) { const s = 1 + 0.09 * Math.sin(Math.PI * clamp(age / 260)); c.scale(s, s); } } c.translate(-ww / 2, px * 0.34);
+    if (style === 'box') { c.fillStyle = said ? '#fff' : 'rgba(255,255,255,.5)'; c.fillText(w, 0, 0); }
+    else if (style === 'minimal') { c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = px * 0.3; c.shadowOffsetY = px * 0.05; c.fillStyle = '#fff'; c.fillText(w, 0, 0); }
+    else { c.lineWidth = px * 0.2; c.strokeStyle = 'rgba(12,13,15,.92)'; if (!(style === 'pop' && n === now)) c.strokeText(w, 0, 0); c.fillStyle = style === 'outline' && n === now ? '#ffd84d' : '#fff'; c.fillText(w, 0, 0); }
+    c.restore();
   });
   c.restore();
 }
 
-// One to four large words that land on the picture for a moment. A number runs up to where it belongs.
-function slam(c, W, H, U, seg, t, look) {
-  const q = seg.pops?.find((x) => t >= x.at && t < x.to); if (!q) return false; const age = t - q.at, a = clamp(age / 110) * (1 - inn((t - q.to + 220) / 220)), num = q.text.match(/\d+(?:[.,]\d+)*/), part = num && (Number(num[0].replace(/,/g, '')) < 20 ? 1 : out(age / 520));
+// One to four large words that land on the picture for a moment, each time in another way. A number runs up to where it belongs.
+// In a short they take the place of the captions, so that the app stays in view behind them.
+function slam(c, W, H, U, seg, t, look, brisk) {
+  const n = seg.pops?.findIndex((x) => t >= x.at && t < x.to) ?? -1; if (n < 0) return false; const q = seg.pops[n], age = t - q.at, bye = inn((t - q.to + 240) / 240), a = clamp(age / 90) * (1 - bye), num = q.text.match(/\d+(?:[.,]\d+)*/), part = num && (Number(num[0].replace(/,/g, '')) < 20 ? 1 : out(age / 620)), way = (Math.round(seg.at / 97) + n) % 3;
   const text = !num ? q.text : q.text.replace(num[0], () => { const s = num[0], point = s.match(/\.(\d+)$/)?.[1].length || 0, group = /,\d{3}/.test(s), v = Number(s.replace(/,/g, '')) * part; return !Number.isFinite(v) || part > 0.995 ? s : group ? Math.round(v).toLocaleString('en-US') : v.toFixed(point); });
-  let px = U * (wide(W, H) ? 0.2 : 0.17), rows; const max = W * 0.84; for (; px > U * 0.06; px *= 0.94) { font(c, 820, px); rows = wrap(c, q.text, max); if (rows.length <= (wide(W, H) ? 1 : 3) && rows.every((r) => c.measureText(r).width <= max)) break; }
-  c.save(); c.globalAlpha = a; c.fillStyle = 'rgba(8,9,12,.66)'; c.fillRect(0, 0, W, H); const s = 1 + 0.42 * (1 - back(age / 300)) + 0.02 * clamp(age / 1500), full = rows.map((r) => c.measureText(r).width), y0 = H * 0.5 - ((rows.length - 1) * px * 1.02) / 2 + px * 0.34;
-  c.translate(W / 2, H / 2); c.scale(s, s); c.translate(-W / 2, -H / 2); c.textAlign = 'center'; c.fillStyle = '#fff'; c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = px * 0.16; (rows.length === 1 ? [text] : rows).forEach((r, i) => c.fillText(r, W / 2, y0 + i * px * 1.02));
-  c.shadowColor = 'transparent'; const w = Math.max(...full) * out((age - 90) / 420); c.fillStyle = look.mark === '#14161a' ? '#ffd84d' : look.mark; c.fillRect(W / 2 - Math.max(...full) / 2, y0 + (rows.length - 1) * px * 1.02 + px * 0.2, w, px * 0.055); c.restore(); return true;
+  let px = U * (wide(W, H) ? 0.2 : 0.17), rows; const max = W * 0.82; for (; px > U * 0.06; px *= 0.94) { font(c, 840, px); rows = wrap(c, q.text, max); if (rows.length <= (wide(W, H) ? 1 : brisk ? 2 : 3) && rows.every((r) => c.measureText(r).width <= max)) break; }
+  const full = rows.map((r) => c.measureText(r).width), wideMost = Math.max(...full), line = px * 1.04, mid = H * (brisk ? 0.64 : 0.5), y0 = mid - ((rows.length - 1) * line) / 2 + px * 0.34, color = look.mark === '#14161a' ? '#ffd84d' : look.mark, shown = rows.length === 1 ? [text] : rows;
+  c.save(); c.globalAlpha = a;
+  if (brisk) { const g = c.createLinearGradient(0, mid - line * 2.4, 0, mid + line * 2.6); g.addColorStop(0, 'rgba(5,6,10,0)'); g.addColorStop(0.32, 'rgba(5,6,10,.84)'); g.addColorStop(0.7, 'rgba(5,6,10,.84)'); g.addColorStop(1, 'rgba(5,6,10,0)'); c.fillStyle = g; c.fillRect(0, mid - line * 2.4, W, line * 5); } else { c.fillStyle = 'rgba(8,9,12,.66)'; c.fillRect(0, 0, W, H); }
+  // It hits, and the frame feels it for a blink.
+  const jolt = age < 260 ? Math.sin(age / 14) * px * 0.03 * (1 - age / 260) : 0; c.translate(W / 2 + jolt, mid - bye * px * 0.7); const push = 1 + 0.03 * clamp(age / 1500) + bye * 0.12; c.scale(push, push); c.translate(-W / 2, -mid);
+  let k = 0; shown.forEach((r, i) => {
+    const y = y0 + i * line, w0 = rows.length === 1 ? c.measureText(r).width : full[i], left = W / 2 - w0 / 2;
+    if (way === 1) { // a field of colour runs through and leaves the words behind
+      const e = glide((age - i * 90) / 300), f = glide((age - i * 90 - 210) / 320), x0 = left - px * 0.14, w1 = w0 + px * 0.28; c.save(); c.beginPath(); c.rect(x0, y - px, w1 * f, px * 1.4); c.clip(); c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(r, left, y); c.restore(); if (f < 1) { c.fillStyle = color; c.fillRect(x0 + w1 * f, y - px * 0.86, w1 * Math.max(0, e - f), px * 1.12); }
+    } else if (way === 2 && !num) { c.fillStyle = '#fff'; letters(c, r, left, y, px, age - i * 120, { step: 26, dur: 480, style: 'punch' }); }
+    else { let X = left; for (const w of r.split(' ')) { const ww = c.measureText(w).width, e = spring((age - k * 110) / 420); if (age >= k * 110) { c.save(); c.globalAlpha = a * clamp((age - k * 110) / 60); c.translate(X + ww / 2, y - px * 0.34); c.rotate((1 - e) * (k % 2 ? 0.09 : -0.09)); const s = 1 + (1 - e) * 1.1; c.scale(s, s); c.fillStyle = '#fff'; c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = px * 0.16; c.textAlign = 'center'; c.fillText(w, 0, px * 0.34); c.restore(); } X += ww + c.measureText(' ').width; k++; } }
+  });
+  stroke(c, W / 2 - wideMost / 2, y0 + (rows.length - 1) * line + px * 0.22, wideMost, px, (age - 260) / 420, color); c.restore(); return true;
 }
 
 // Keys as they are pressed: what is typed runs along in a strip, and a key with a name gets a cap of its own.
@@ -320,9 +386,9 @@ export function draw(c, W, H, film, T, picture) {
   c.save(); c.globalAlpha = 1; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.textBaseline = 'alphabetic';
   if (film.tl.short) brief(c, W, H, seg, t, { take: film.shots[seg.id], look, picture, film, U });
   else if (seg.kind === 'scene') scene(c, W, H, seg, t, { take: film.shots[seg.id], look, picture, film, U }); else card(c, W, H, seg, t, { look, picture, film, U });
-  const big = seg.kind === 'scene' && slam(c, W, H, U, seg, t, look);
+  const big = seg.kind === 'scene' && slam(c, W, H, U, seg, t, look, film.tl.short);
   if (!big && !film.tl.short && seg.kind === 'scene' && fx.keys !== false) keycast(c, W, H, U, seg, t, { captions: film.captions, pos: cap.pos || 'bottom', scale: cap.scale, color: fx.color });
-  if (film.captions && !(big && film.tl.short)) caption(c, W, H, U, film.tl.cues, T, { ...cap, scale: (cap.scale || 1) * (film.tl.short ? 1.45 : 1), color: fx.color }); c.restore();
+  if (film.captions && !(big && film.tl.short)) caption(c, W, H, U, film.tl.cues, T, { ...cap, scale: (cap.scale || 1) * (film.tl.short ? 1.7 : 1), color: fx.color }); c.restore();
 }
 // One still that says what the film is about: a few large words, and the app beside or under them, close enough to read.
 export function poster(c, W, H, film, { text, shot, size }) {
@@ -344,15 +410,17 @@ export function needs(film, T) {
   const seg = film.tl.segs.findLast((g) => g.at <= T); if (!seg) return []; const t = T - seg.at;
   if (seg.kind !== 'scene') { const s = film.shots[seg.shot], now = reelAt(seg, null, t); if (!now) return s ? [[s.id, s.frames.length - 1]] : []; const of = (r, at) => { const k = film.shots[r.shot]; return k ? [[k.id, frameAt(k.frames, at)]] : []; }; return [...of(now.r, now.t), ...(now.i && t - now.r.at < 330 ? of(seg.reel[now.i - 1], seg.reel[now.i - 1].b) : [])]; }
   const at = (g, x) => { const take = film.shots[g.id], src = sourceAt(g, x), list = [[take.id, frameAt(take.frames, src.t)]]; if (src.clip?.cut && src.i) list.push([take.id, frameAt(take.frames, g.clips[src.i - 1].b)]); return list; }, was = seg.trans === 'stay' && t < seg.enter && film.tl.segs[film.tl.segs.indexOf(seg) - 1];
-  return [...at(seg, t), ...(was?.kind === 'scene' ? at(was, was.dur - 1) : [])];
+  const gone = [liftNow(seg, t), panelNow(seg, t)].filter((l) => l && l.stop < sourceAt(seg, t).t).map((l) => [film.shots[seg.id].id, frameAt(film.shots[seg.id].frames, l.stop)]);
+  return [...at(seg, t), ...gone, ...(was?.kind === 'scene' ? at(was, was.dur - 1) : [])];
 }
 // Two moments with the same mark look the same, so a renderer can reuse the picture. Empty while something moves by itself.
 export function mark(film, T) {
   const seg = film.tl.segs.findLast((g) => g.at <= T); if (!seg || seg.kind !== 'scene') return ''; const t = T - seg.at, src = sourceAt(seg, t);
   if (film.tl.short && seg.cam.some((m) => (m.jump || m.from === m.to) && t >= m.from && t < m.from + 280)) return '';
-  if (seg.pops?.some((q) => t >= q.at - 20 && t <= q.to + 20) || seg.focus?.some((f) => t >= f.from - 20 && t <= f.to + 20) || t < Math.max(seg.enter, 380 + 560 + seg.title.split(' ').length * 70) || t > seg.dur - 262 || (src.clip?.cut && t - src.clip.at < 240) || seg.clicks.some((h) => t >= h.at - 90 && t - h.at < 620)) return '';
+  if (seg.pops?.some((q) => t >= q.at - 20 && t <= q.to + 20) || seg.focus?.some((f) => t >= f.from - 20 && t <= f.to + 20) || t < Math.max(seg.enter, film.tl.short ? 0 : 2920, 380 + 560 + seg.title.length * 20) || t > seg.dur - 262 || (src.clip?.cut && t - src.clip.at < 240) || seg.clicks.some((h) => t >= h.at - 90 && t - h.at < 620)) return '';
   if (film.fx?.keys !== false && keysNow(seg, t)) return '';
-  const q = film.captions && film.tl.cues.find((x) => T >= x.at && T < x.end); if (q && T - q.at < 170) return '';
+  const q = film.captions && film.tl.cues.find((x) => T >= x.at && T < x.end); if (q && (T - q.at < 460 + q.words.length * 26 || q.words.some((w) => T >= w.at && T - w.at < 390))) return '';
+  if (liftNow(seg, t)) return ''; const pn = panelNow(seg, t); if (pn && (t - pn.from < 640 || t >= pn.to)) return '';
   const take = film.shots[seg.id], v = viewAt(seg, take, t); return [seg.id, frameAt(take.frames, src.t), v.x.toFixed(2), v.y.toFixed(2), v.z.toFixed(4), cursorAt(take, src.t)?.map((n) => n.toFixed(1)), q ? `${q.at}/${q.words.filter((w) => T >= w.at).length}` : ''].join('|');
 }
 // Only an address that everybody can open goes into the picture. A path on somebody's computer never does.

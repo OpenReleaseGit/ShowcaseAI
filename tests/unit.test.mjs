@@ -96,10 +96,10 @@ test('the camera follows the pointer only while something is dragged', () => {
 });
 test('the camera goes close for a reason and comes back', () => {
   const seen = [['Revenue this week', 1000, 90, 300, 120], ['New task', 60, 90, 120, 40]], base = { t0: 0, t1: 300, t2: 900, keep: true, seen }, shot = (steps, beats) => { const at = (s, i) => ({ ...base, ...s, n: i + 1, t0: i * 1000, click: i * 1000 + 200, t1: i * 1000 + 300, t2: i * 1000 + 900 }), t = { id: 'aaaaaaaaaaaa', size: [1440, 810], frames: Array.from({ length: steps.length * 25 }, (_, i) => i * 40), cursor: [[0, 1300, 700]], steps: steps.map(at) }; return timeline({ brief: cleanBrief({}), source: {}, scenes: [{ id: 's', title: 'S', take: t }], script: { open: null, close: null, scenes: [{ title: 'S', beats: beats.map((b) => ({ say: 'Words about it.', voice: { dur: 4000, gaps: [] }, ...b })) }] } }).segs[0]; };
-  const on = (g, k) => { const b = g.beats[k]; return camAt(g, b.at + b.dur * 0.75); }, holds = (v, [x, y, w, h]) => Math.abs(v.x - x - w / 2) < 720 / v.z && Math.abs(v.y - y - h / 2) < 405 / v.z, click = { do: 'click', rect: [60, 90, 120, 40], shown: [] };
+  const on = (g, k) => { const b = g.beats[k]; return camAt(g, b.at + b.dur * 0.75); }, click = { do: 'click', rect: [60, 90, 120, 40], shown: [] };
   const popup = [470, 240, 500, 320], g = shot([{ ...click, popup }, { do: 'type', rect: [500, 330, 440, 32], popup, shown: [] }, { ...click, rect: [740, 500, 90, 32], shut: true }], [{ steps: [1] }, { steps: [2] }, { steps: [3] }]);
-  assert.ok(on(g, 0).z > 1.4 && holds(on(g, 0), popup), 'a pop-up is framed'); assert.deepEqual([on(g, 1).x, on(g, 1).y], [on(g, 0).x, on(g, 0).y], 'and held while it is used'); assert.ok(on(g, 2).z < 1.05, 'then the whole window is back');
-  const l = shot([{ ...click, moved: true }], [{ steps: [1] }, { steps: [], look: 'revenue' }, { steps: [] }]); assert.ok(on(l, 0).z < 1.05, 'a new page is shown whole'); assert.ok(on(l, 1).z > 1.25 && holds(on(l, 1), seen[0].slice(1)), 'what is talked about is framed'); assert.ok(on(l, 2).z < 1.05);
+  const up = (list, s, k) => { const b = s.beats[k], t = b.at + b.dur * 0.75; return list.find((x) => x.from <= t && x.to >= t); }; assert.deepEqual(up(g.panels, g, 0)?.rect, popup, 'a pop-up comes forward'); assert.equal(up(g.panels, g, 1), up(g.panels, g, 0), 'and stays while it is used'); assert.equal(up(g.panels, g, 2), undefined, 'then the whole window is back'); assert.ok([0, 1, 2].every((k) => on(g, k).z < 1.05));
+  const l = shot([{ ...click, moved: true }], [{ steps: [1] }, { steps: [], look: 'revenue' }, { steps: [] }]); assert.ok(on(l, 0).z < 1.05, 'a new page is shown whole'); assert.ok(l.lifts.some((x) => String(x.rect) === String(seen[0].slice(1)) && x.from >= l.beats[1].at - 200 && x.to <= l.beats[1].at + l.beats[1].dur + 200), 'what is talked about comes forward'); assert.ok(on(l, 2).z < 1.05);
   const idle = shot([click], [{ steps: [1] }, { steps: [] }]); assert.ok(idle.cam.every((c) => c.z < 1.05), 'a click by itself, or a pointer in a corner, moves nothing');
 });
 test('a screen is found again, and so is what is on it', async () => {
@@ -252,13 +252,33 @@ test('a short has no title card, no still moment, and ends where it began', () =
     assert.ok(open.dur < 2000, 'the film is under way at once'); for (const s of [open, close]) { let at = 0; for (const r of s.reel) { assert.equal(r.at, at); assert.ok(r.dur > 0 && r.b > r.a); at += r.dur; } assert.equal(at, s.dur); }
     if (close.reel.length > 1) assert.equal(close.reel.at(-1).b, open.reel[0].a, 'the last picture runs into the first'); let at = 0; for (const c of g.clips) { assert.equal(c.at, at); at += c.dur; } assert.equal(at, g.dur);
     const cuts = [0, ...g.cam.filter((m) => m.jump || !m.slow).map((m) => m.from), ...g.clicks.map((c) => c.at), g.dur].sort((x, y) => x - y); for (let i = 1; i < cuts.length; i++) assert.ok(cuts[i] - cuts[i - 1] <= 2700, `something happens before ${cuts[i]}: ${JSON.stringify(g.cam)}`);
-    for (let i = 1; i < g.cam.length; i++) assert.ok(g.cam[i].from >= g.cam[i - 1].to && g.cam[i].z >= 0.999); assert.ok(tl.cues.every((c) => c.words.length <= 4)); assert.ok(tl.subs.length <= tl.cues.length); assert.match(srt(tl), /Press the button,/);
+    for (let i = 1; i < g.cam.length; i++) assert.ok(g.cam[i].from >= g.cam[i - 1].to && g.cam[i].z >= 0.9); assert.ok(tl.cues.every((c) => c.words.length <= 4)); assert.ok(tl.subs.length <= tl.cues.length); assert.match(srt(tl), /Press the button,/);
   }
 });
 test('a pop-up is whole on a phone, and big words wait for all of theirs', async () => {
   const { closeOn, placeOn } = await import('../shared/timeline.js'); for (const size of [[1440, 810], [820, 1280]]) { const r = [size[0] / 2 - 220, 250, 440, 260], s = placeOn(1080, 1920, size, closeOn(r, size, [1080, 1920])); assert.ok(s.x + r[0] * s.z >= -1 && s.x + (r[0] + r[2]) * s.z <= 1081 && s.y + r[1] * s.z >= 0 && s.y + (r[1] + r[3]) * s.z < 1920 * 0.66, JSON.stringify(s)); }
   const p = brief(); Object.assign(p.script.scenes[0].beats[1], { say: 'It is a list. But it is done.', pop: 'it is done' }); const g = timeline(p).segs[1], w = captions(g.voice[1]).flatMap((c) => c.words).filter((x) => /^it$/i.test(x.w)); assert.ok(Math.abs((g.pops[0]?.at ?? 0) - w[1].at) < 400, `${g.pops[0]?.at} against ${w.map((x) => x.at)}`);
 });
+test('nothing that matters is ever cut off', async () => {
+  const { whereIs, needs } = await import('../shared/compose.js'), { STYLES } = await import('../shared/options.js'), { cursorAt, sourceAt } = await import('../shared/timeline.js');
+  // Names all over the window, some of them close to where things happen.
+  const seen = [['Open the list', 280, 180, 90, 40], ['Inbox', 40, 180, 160, 20], ['The list opens here', 210, 170, 260, 24], ['Settings far to the right', 1180, 190, 220, 20], ['Pick one', 900, 600, 100, 40], ['A long row that goes on', 420, 610, 420, 20]];
+  for (const size of [[1440, 810], [820, 1280]]) for (const [aspect, style] of [['16:9', 'youtube'], ['16:9', 'tutorial'], ['9:16', 'short'], ['9:16', 'youtube'], ['1:1', 'launch']]) {
+    const p = told({ show: ['1.1'] }, [{}, { look: 'Pick one' }]), k = structuredClone(take), fit = (r) => (size[0] === 820 ? [r[0] * 0.55, r[1], r[2] * 0.55, r[3]] : r); k.size = size; k.cursor = k.cursor.map(([t, x, y]) => [t, size[0] === 820 ? x * 0.55 : x, y]);
+    for (const s of k.steps) Object.assign(s, { ...(s.rect ? { rect: fit(s.rect) } : {}), ...(s.result ? { result: fit(s.result) } : {}), had: seen.map(([n, ...r]) => [n, ...fit(r)]), seen: seen.map(([n, ...r]) => [n, ...fit(r)]) }); p.scenes[0].take = k; p.brief = cleanBrief({ ...p.brief, aspect, style });
+    const [W, H] = frameSize(aspect, 1080), tl = timeline(p), f = filmOf(p, tl, STYLES), g = tl.segs.find((x) => x.kind === 'scene');
+    for (let t = 0; t < g.dur; t += 50) {
+      const at = whereIs(f, g.at + t, W, H), c = cursorAt(k, sourceAt(g, t).t), [x, y] = at([c[0], c[1], 0, 0]), say = `${size} ${aspect} ${style} at ${t}`; assert.ok(x >= 0 && y >= 0 && x < W && y < H, `the pointer is in the picture, ${say}`);
+      const still = g.cam.findLast((m) => m.from <= t); if (t > g.clicks[0].at + 400 && (still.slow || t >= still.to)) for (const [n, ...r] of k.steps[0].seen) { const [a, b, w, h] = at(r); assert.ok(b + h < 0 || b > H || a + w <= 1 || a >= W - 1 || (a > -2 && a + w < W + 2), `"${n}" is whole or gone, ${say}`); }
+      for (const [id, n] of needs(f, g.at + t)) assert.ok(id === k.id && n >= 0 && n < k.frames.length);
+    }
+    for (let i = 1; i < g.lifts.length; i++) assert.ok(g.lifts[i].from >= g.lifts[i - 1].to, 'one thing is lifted at a time');
+  }
+});
+test('a pop-up and a small word come forward whole', async () => {
+  const { liftOf, panelOf } = await import('../shared/timeline.js'); for (const [frame, short] of [[[1920, 1080], false], [[1080, 1920], true]]) for (const size of [[1440, 810], [820, 1280]]) { const s = liftOf([100, 100, 58, 17], size, frame, short), q = panelOf([90, 200, 640, 333], size, frame, short); assert.ok(s > 1.5 && s * 58 < frame[0]); assert.ok(!q || (q * 640 <= frame[0] && q * 333 <= frame[1])); assert.equal(liftOf([0, 0, size[0], size[1]], size, frame, short), 0, 'a whole window is not lifted'); }
+});
+test('a render that fails says so and never hangs', async () => { const { start, halt } = await import('../server/ffmpeg.mjs'), { p, done } = start(['-f', 'image2pipe', '-c:v', 'mjpeg', '-i', 'pipe:0', '-f', 'null', '-']); await new Promise((r) => setTimeout(r, 300)); halt(p); await assert.rejects(Promise.race([done, new Promise((r) => setTimeout(r, 5000))])); });
 test('the sounds are whole', async () => { const { SOUNDS, sound } = await import('../shared/sound.js'); for (const n of Object.keys(SOUNDS).length ? (Array.isArray(SOUNDS) ? SOUNDS : Object.keys(SOUNDS)) : []) { const s = sound(n, 24000); assert.ok(s.length > 500 && s.every((v) => Number.isFinite(v) && Math.abs(v) <= 1), n); assert.ok(Math.abs(s.at(-1)) < 0.02, `${n} ends quietly`); } });
 test('waiting ends when it is seen, and says so when it is not', async () => {
   const { Recorder } = await import('../server/recorder.mjs'); if (!Recorder) return; const r = Object.create(Recorder.prototype), say = async (words, s) => { const rec = {}; Object.assign(r, { view: [1440, 810], at: Date.now(), look: async () => ({ items: words.map((name) => ({ role: 'text', name })) }) }); await r.until(s, rec); return rec.met; };

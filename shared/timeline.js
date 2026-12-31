@@ -47,23 +47,34 @@ export function seatOf(W, H, [a, b], top = 0, low = false) {
   let h = box.h, w = (h * a) / b; if (w > box.w) { w = box.w; h = (w * b) / a; }
   return { x: (W - w) / 2, y: box.y + (box.h - h) / 2, w, h };
 }
-// The same, but with an eye for what else is on the screen. A close-up that saws words and rows in half reads worse than no
-// close-up, so of all views that hold the thing the one that cuts least is taken, and where every one of them cuts, the camera
-// stays back. room: how much more of the window the frame shows than the window's own share. The lower part is left free, because that is where the captions are.
-export function frameOn(rect, [W, H], most, names = [], fill = 1, [gx, gy] = [1, 1]) {
-  const whole = { x: W / 2, y: H / 2, z: 1 }; if (!rect || !(most > 1)) return whole;
+// The same, but nothing may be cut off. Of all views that hold the thing, only those are taken in which every word is either
+// whole or gone, and in which the pointer stays in the picture. Where there is none, the camera stays back: a lifted close-up
+// does the pointing then. room: how much more of the window the frame shows than the window's own share. The lower part is left
+// free, because that is where the captions are.
+export function frameOn(rect, [W, H], most, names = [], fill = 1, [gx, gy] = [1, 1], spots0 = []) {
+  const whole = { x: W / 2, y: H / 2, z: 1 }; if (!rect || !names || !(most > 1)) return whole;
   const [x, y, w, h] = rect, big = clamp(Math.min((W * 0.6 * fill) / Math.max(w, 1), (H * 0.52 * fill) / Math.max(h, 1)), 1, most); if (big < 1.15) return whole;
-  const near = names.filter(([, a, b, c, d]) => c < W * 0.85 && !(a <= x && b <= y && a + c >= x + w && b + d >= y + h && c * d > w * h * 6)); let best = whole, least = 0.62;
-  const spots = (from, len, view, all, head, tail) => { const lo = clamp(from + len + tail - view, 0, all - view), hi = clamp(from - head, 0, all - view); return hi <= lo ? [clamp(from + len / 2 - view / 2, 0, all - view)] : [0, 0.2, 0.4, 0.5, 0.6, 0.8, 1].map((k) => lo + (hi - lo) * k); };
-  for (let z = big; z >= 1.15; z -= 0.09) {
+  let best = whole, least = 0.8;
+  const spots = (from, len, view, all, head, tail) => { const lo = clamp(from + len + tail - view, 0, all - view), hi = clamp(from - head, 0, all - view); return hi <= lo ? [clamp(from + len / 2 - view / 2, 0, all - view)] : [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((k) => lo + (hi - lo) * k); };
+  for (let z = big; z >= 1.15; z -= 0.07) {
     const vw = W / z, vh = H / z; if (vw < w * 1.04 || vh < h * 1.04) continue;
     for (const l of spots(x, w, vw, W, vw * 0.05, vw * 0.05)) for (const t of spots(y, h, vh, H, vh * 0.07, vh * 0.16)) {
-      let cut = 0; for (const [, a, b, c, d] of near) { const L = l - (vw * (gx - 1)) / 2, T = t - (vh * (gy - 1)) / 2, fx = (Math.min(a + c, L + vw * gx) - Math.max(a, L)) / Math.max(c, 1), fy = (Math.min(b + d, T + vh * gy) - Math.max(b, T)) / Math.max(d, 1); if (fx <= 0.02 || fy <= 0.02) continue; if (fx < 0.97) cut += 0.35 + Math.min(c, 400) / 500; if (fy < 0.9 && d < H * 0.3) cut += 0.15; }
-      const cost = Math.min(1.4, cut * 0.24) + ((big - z) / big) * 0.9 + (Math.hypot(l + vw / 2 - x - w / 2, (t + vh / 2 - y - h / 2) * 1.4) / W) * 0.5; if (cost < least) { least = cost; best = { x: l + vw / 2, y: t + vh / 2, z }; }
+      const v = { x: l + vw / 2, y: t + vh / 2, z }, cost = ((big - z) / big) * 0.9 + (Math.hypot(v.x - x - w / 2, (v.y - y - h / 2) * 1.4) / W) * 0.5;
+      // It has to hold once the camera has leaned in, too.
+      if (cost < least && clean(v, [W, H], names, spots0, [gx, gy]) && clean({ ...v, z: z * 1.036 }, [W, H], names, spots0, [gx, gy])) { least = cost; best = v; }
     }
   }
   return best;
 }
+// A list or a drawing may reach past its window. Only the part that can be seen counts. Kept per list, because it is asked for a lot.
+const kept = new WeakMap(), within = (list, [W]) => { let m = kept.get(list); if (!m) kept.set(list, (m = list.map((n) => (n[1] >= 0 && n[1] + n[3] <= W ? n : [n[0], Math.max(n[1], 0), n[2], Math.min(n[1] + n[3], W) - Math.max(n[1], 0), n[4]])).filter((n) => n[3] > 1))); return m; };
+// Whether a view cuts nothing: no word at an edge, and every one of these spots inside.
+const clean = (v, [W, H], names, spots, [gx, gy]) => { const w = (W / v.z) * gx, h = (H / v.z) * gy, l = v.x - w / 2, t = v.y - h / 2, m = w * 0.012; return spots.every(([a, b]) => a >= l + m && b >= t + m && a <= l + w - m * 2.5 && b <= t + h - m * 3) && !names.some(([, a, b, c, d]) => a < l + w && a + c > l && b < t + h && b + d > t && (a < l + m || a + c > l + w - m || (d < H * 0.3 && (b < t || b + d > t + h)))); };
+// How large one point of a thing gets when it is lifted out of the window, or 0 when that would not make it easier to read.
+export function liftOf([, , w, h], size, frame, short) { const [W, H] = frame, U = Math.sqrt(W * H) * 0.75, k = short ? coverOf(W, H, size) : seatOf(W, H, size).w / size[0], s = Math.min((W * (short ? 0.88 : 0.5)) / (w + LIP * 2), (H * (short ? 0.2 : 0.24)) / (h + LIP * 2), U * (short ? 0.0034 : 0.0029)); return s > k * 1.3 ? s : 0; }
+export const LIP = 3; // the air around a lifted thing
+// The same for a whole pop-up: it comes forward as one piece, and the window behind it stays where it is.
+export function panelOf([, , w, h], size, frame, short) { const [W, H] = frame, U = Math.sqrt(W * H) * 0.75, k = short ? coverOf(W, H, size) : seatOf(W, H, size).w / size[0], s = Math.min((W * (short ? 0.93 : 0.62)) / w, (H * (short ? 0.46 : 0.62)) / h, U * 0.0026); return s > k * 1.12 ? s : 0; }
 const holds = (v, rect, [W, H]) => { const m = 0.07, w = W / v.z, h = H / v.z, l = v.x - w / 2 + w * m, t = v.y - h / 2 + h * m; return rect[0] >= l && rect[1] >= t && rect[0] + rect[2] <= l + w * (1 - 2 * m) && rect[1] + rect[3] <= t + h * (1 - 2 * m); };
 const around = (a, b) => { const x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]); return [x, y, Math.max(a[0] + a[2], b[0] + b[2]) - x, Math.max(a[1] + a[3], b[1] + b[3]) - y]; };
 
@@ -110,15 +121,17 @@ export const footage = (take) => R(take.steps.filter((s) => s.keep).flatMap((s) 
 // How long the picture waits after a line, by its mood, and how long large words stay.
 const BREATH = { quick: 110, curious: 260, tense: 620, win: 1000 }, HASTE = { quick: 30, curious: 90, tense: 380, win: 650 }, POP = 1500;
 function sceneOf(scene, script, st, { start: begins = true, end: ends = false } = {}) {
-  const { take } = scene, size = take.size, steps = new Map(take.steps.filter((s) => s.keep).map((s) => [s.n, s])), clips = [], voice = [], clicks = [], beats = [], keys = [], acts = [], chase = [], want = [], focus = [], pops = [], wins = [];
+  const { take } = scene, size = take.size, steps = new Map(take.steps.filter((s) => s.keep).map((s) => [s.n, s])), clips = [], voice = [], clicks = [], beats = [], keys = [], acts = [], chase = [], want = [], focus = [], lifts = [], pops = [], wins = [];
   let at = 0, src = steps.size ? Math.max(0, Math.min(...[...steps.values()].map((s) => s.t0))) : take.frames.at(-1) || 0, first = true, last = null, open = null;
   const put = (a, b, dur, cut) => { dur = R(dur); if (dur < 1) return; clips.push({ at, dur, a, b, ...(cut ? { cut: true } : {}) }); at += dur; src = b; };
   // Waiting for the words. Where the app was still moving, that goes on; only then does the picture stand.
   const hold = (ms) => { const more = Math.min(ms, (last?.t3 || 0) - src); if (more > 60) { put(src, src + more, more); ms -= more; } put(src, src, ms); };
   // What was on the screen at a moment of the film.
-  const seenAt = (t) => { const a = acts.findLast((x) => x.hit + 350 <= t); return a ? a.s.seen || [] : [...steps.values()][0]?.had || []; };
+  const seenAt = (t) => { const a = acts.findLast((x) => x.hit + 350 <= t); return within(a ? a.s.seen || [] : [...steps.values()][0]?.had || [], size); };
   // Asks the camera to be on something between two moments. The later a wish is made, the more it weighs.
   const aim = (from, to, rect, why) => want.push({ from: R(from), to, rect, why });
+  // Takes a small thing out of the window and holds it up large. says whether that makes it any easier to read.
+  const raise = (from, to, rect, weight) => { if (!(st.zoom > 1) || !liftOf(rect, size, st.frame, st.short)) return false; if (to - from > 300) lifts.push({ from: R(from), to: R(to), rect, weight }); return true; };
   for (const beat of script.beats) {
     const mood = beat.mood, mine = beat.steps.map((n) => steps.get(n)).filter(Boolean), mute = !beat.say?.trim(), said = mute ? 0 : beat.voice?.dur || Math.max(900, beat.say.split(/\s+/).length * 370), start = at, all = mine.map((s) => pieces(take, s)), length = () => all.flat().reduce((n, p) => n + lasts(p), 0), soft = all.flat().filter((p) => p.soft).reduce((n, p) => n + p.b - p.a, 0), opening = first && !st.short ? (begins ? st.enter * 700 : 380) : 0;
     // The words wait for the picture: a click that opens something is under way before the line about it begins.
@@ -137,23 +150,23 @@ function sceneOf(scene, script, st, { start: begins = true, end: ends = false } 
       if (act != null) clicks.push({ at: R(act), t: s.click });
       // A key lands in the film where the moment it was pressed ended up. One that was cut out is shown with the next picture.
       for (const [t, k, named] of s.keys || []) { const mine = clips.slice(c0), c = mine.find((x) => t >= x.a && t <= x.b) || mine.find((x) => x.a > t) || mine.at(-1); if (c) keys.push({ at: R(c.at + clamp((t - c.a) / Math.max(1, c.b - c.a), 0, 1) * c.dur), k, n: s.n, ...(named ? { named: true } : {}) }); }
-      const hit = act ?? from + 500, ended = at; acts.push({ from, hit, s }); if (st.short && s.click && s.rect && s.do !== 'type') aim(from - 60, hit + (s.moved || s.shut || s.shown?.length > 3 ? 60 : 260), s.rect, 'click');
+      const hit = act ?? from + 500, ended = at; acts.push({ from, hit, s }); if (st.short && s.click && s.rect && s.do !== 'type') raise(Math.max(from, hit - 750), hit + 130, s.rect, 3); else if (st.short && s.do === 'type' && s.rect) raise(from + 80, at, s.rect, 2);
       if (s.do === 'drag') chase.push([from, at]);
       if (s.moved) { if (open) { open.to = R(hit); open = null; } aim(act != null ? act + 200 : from, hit + 900, null, 'page'); }
       else if (s.popup) { if (!open) { open = { from: R(hit + 260), to: Infinity, rect: s.popup, why: 'popup' }; want.push(open); } else open.rect = around(open.rect, s.popup); }
       else if (open) { open.to = R(hit + 160); open = null; }
       if (!open && !s.moved) {
-        if (s.do === 'type' && s.rect) aim(from + 120, ended + 500, s.rect, 'typing');
+        if (s.do === 'type' && s.rect) { const sent = s.result && viewOf(s.result, size, st.zoom).z < 1.2; aim(from + 120, ended + (sent ? -400 : 500), s.rect, 'typing'); if (sent) aim(ended - 400, ended + 1800, null, 'page'); }
         else if (s.do === 'show' && s.rect) aim(from, Infinity, s.rect, 'show');
-        else if (s.result && !/^(hover|scroll|open|wait)$/.test(s.do)) { const near = s.rect && around(s.rect, s.result), rect = near && viewOf(near, size, st.zoom).z >= 1.2 ? near : s.result; if (viewOf(rect, size, st.zoom).z >= 1.2) aim(hit - 250, ended + Math.max(each, 1700), rect, 'result'); }
+        else if (s.result && !/^(hover|scroll|open|wait)$/.test(s.do)) { const near = s.rect && around(s.rect, s.result), rect = near && viewOf(near, size, st.zoom).z >= 1.2 ? near : s.result; if (viewOf(rect, size, st.zoom).z >= 1.2) aim(hit - 250, ended + Math.max(each, 1700), rect, 'result'); else aim(hit, hit + 1800, null, 'page'); } // what came of it fills the window, so all of it is shown
       }
       last = s; hold(each);
     });
     if (beat.pause > 0) hold(Math.min(8000, beat.pause));
     // A few large words, where they are said, but never over a click: then they wait for the picture to rest or stay out.
     if (beat.pop && !mute) {
-      const said1 = captions(voice.at(-1)).flatMap((c) => c.words), key = flat(beat.pop).split(' '), begins = (n) => said1.find((_, i) => key.slice(0, n).every((k, j) => said1[i + j] && flat(said1[i + j].w).split(' ')[0] === k))?.at, word = begins(key.length) ?? begins(1) ?? voice.at(-1).at + said * 0.45, busy = (t) => clicks.some((c) => c.at > t - 250 && c.at < t + POP) || clips.some((c) => c.cut && c.at > t && c.at < t + POP), rest = clips.find((c) => c.a === c.b && c.dur > 700 && c.at + c.dur > word + 700 && c.at < word + 1800), t = rest ? Math.max(word, rest.at) : word;
-      if (!busy(t) && t + POP * 0.7 < at && !(pops.at(-1) && t - pops.at(-1).at < 7000)) pops.push({ at: R(t), to: R(Math.min(at, t + POP)), text: beat.pop });
+      const said1 = captions(voice.at(-1)).flatMap((c) => c.words), key = flat(beat.pop).split(' '), begins = (n) => said1.find((_, i) => key.slice(0, n).every((k, j) => said1[i + j] && flat(said1[i + j].w).split(' ')[0] === k))?.at, word = begins(key.length) ?? begins(1) ?? voice.at(-1).at + said * 0.45, busy = (t) => !st.short && clicks.some((c) => c.at > t - 250 && c.at < t + POP) || clips.some((c) => c.cut && c.at > t && c.at < t + POP), rest = clips.find((c) => c.a === c.b && c.dur > 700 && c.at + c.dur > word + 700 && c.at < word + 1800), t = rest ? Math.max(word, rest.at) : word;
+      if (!busy(t) && t + POP * 0.7 < at && !(pops.at(-1) && t - pops.at(-1).at < (st.short ? 2600 : 4500))) pops.push({ at: R(t), to: R(Math.min(at, t + POP)), text: beat.pop });
     }
     if (mood === 'win') wins.push(R(acts.slice(acts.length - mine.length).findLast((x) => x.s.click || x.s.moved || x.s.popup)?.hit ?? start));
     beats.push({ at: start, dur: at - start }); first = false;
@@ -167,31 +180,40 @@ function sceneOf(scene, script, st, { start: begins = true, end: ends = false } 
         if (rect && !said0.some((m) => String(m.rect) === String(rect))) said0.push({ at: had ? start + lead : Math.max(start + lead, now[k].hit + 500), rect });
       }
       const spots = said0.sort((a, b) => a.at - b.at).map((m, i) => { const on = (x) => x.s.rect && x.s.rect[0] >= m.rect[0] - 4 && x.s.rect[1] >= m.rect[1] - 4 && x.s.rect[0] + x.s.rect[2] <= m.rect[0] + m.rect[2] + 4 && x.s.rect[1] + x.s.rect[3] <= m.rect[1] + m.rect[3] + 4, next = now.find((x) => x.hit > m.at && !(x.s.turned && on(x)) && (x.s.moved || x.s.popup || x.s.shut || /^(scroll|open|press|drag|type)$/.test(x.s.do) || x.from > m.at)), over = next ? (on(next) ? next.hit : Math.max(m.at, next.from)) : at; return { from: R(m.at - 120), to: R(Math.min(over, said0[i + 1]?.at - 120 || at, at)), end: over, rect: m.rect }; }).filter((m) => m.to - m.from > 650 && m.rect[2] * m.rect[3] < size[0] * size[1] * 0.4);
-      for (const m of spots) focus.push({ from: m.from, to: Math.min(m.to, m.from + 3200), rect: m.rect });
+      const up = spots.filter((m) => raise(m.from, Math.min(m.to, m.from + 2600), m.rect, 1)); for (const m of spots) if (!up.includes(m)) focus.push({ from: m.from, to: Math.min(m.to, m.from + 3200), rect: m.rect });
       // The camera takes them together when they fit in one view, and otherwise only goes to one that lasts.
       const both = spots.length && spots.every((m) => m.end === spots[0].end) ? spots.map((m) => m.rect).reduce(around) : null, inside = open && open.rect;
       const to = (from, end, rect) => { if (end - from > 1400) want.push({ from: R(from), to: R(end), rect, why: inside && rect[0] >= inside[0] - 4 && rect[1] >= inside[1] - 4 && rect[0] + rect[2] <= inside[0] + inside[2] + 4 && rect[1] + rect[3] <= inside[1] + inside[3] + 4 ? 'part' : 'line' }); };
-      if (both && viewOf(both, size, st.zoom).z >= 1.2) to(spots[0].from - 200, spots[0].end, both); else for (const m of spots) if (m.to - m.from > 2600) to(m.from - 200, m.to, m.rect);
+      if (up.length) { /* it comes to the viewer, so the camera need not go to it */ } else if (both && viewOf(both, size, st.zoom).z >= 1.2) to(spots[0].from - 200, spots[0].end, both); else for (const m of spots) if (m.to - m.from > 2600) to(m.from - 200, m.to, m.rect);
     }
   }
   if (open) open.to = at;
+  // A pop-up that is worth it comes to the viewer by itself, so the camera has no reason to go there.
+  const panels = !(st.zoom > 1) ? [] : want.filter((w) => w.why === 'popup' && panelOf(w.rect, size, st.frame, st.short)).map((w) => ({ from: R(w.from), to: R(Math.min(w.to, at)), rect: w.rect, stop: R(acts.find((x) => x.s.click && x.hit > w.from && x.hit <= Math.min(w.to, at) && x.hit > w.to - 400)?.s.click + 20 || 1e12) })); for (const w of want) if (/^(popup|part)$/.test(w.why) && panels.some((p) => w.from >= p.from - 300 && w.from < p.to)) w.rect = null;
   for (const w of want) if (w.to === Infinity) w.to = beats.find((b) => w.from < b.at + b.dur)?.at + beats.find((b) => w.from < b.at + b.dur)?.dur || at;
   // Every moment gets the wish that weighs most there. A pop-up holds the camera until it shuts, and a line may only
   // move it inside that pop-up.
   const weight = { click: 6, page: 5, part: 4.5, popup: 4, line: 3, show: 3, typing: 2, result: 1 }, marks = [...new Set([0, at, ...want.flatMap((w) => [w.from, Math.min(at, w.to)])])].filter((t) => t >= 0 && t <= at).sort((x, y) => x - y), shots = [];
   for (let i = 0; i + 1 < marks.length; i++) { const t = (marks[i] + marks[i + 1]) / 2, w = want.filter((x) => x.from <= t && x.to > t && (x.rect || x.why !== 'result')).sort((x, y) => weight[y.why] - weight[x.why] || y.from - x.from)[0], rect = w?.rect || null, p = shots.at(-1); if (p && String(p.rect) === String(rect)) p.to = marks[i + 1]; else shots.push({ from: marks[i], to: marks[i + 1], rect, why: w?.why }); }
-  if (st.short) return { kind: 'scene', id: scene.id, title: script.title, size, clips, cam: phoneCam(shots, acts, at, size, st, seenAt, [...pops.map((q) => q.at), ...clips.filter((c) => c.cut).map((c) => c.at)], voice), voice, clicks, keys, beats, acts: acts.map(({ from, hit, s }) => ({ at: R(from), hit: R(hit), n: s.n })), chase: [], focus: focus.filter((f) => !pops.some((q) => f.from < q.to && f.to > q.at)).map((f) => { const hit = acts.find((a) => a.hit > f.from && a.hit < f.to)?.hit; return hit ? { ...f, to: R(hit + 200) } : f; }), pops, wins, dur: at }; // once it is pressed, the picture has gone on
+  // Where the pointer is between two moments, and what is lifted when: one thing at a time, never under large words.
+  // What is pressed is often gone a moment later, so a lifted thing keeps the look it had when it was.
+  const last0 = (to) => { const a = acts.find((x) => x.s.click && x.hit <= to && x.hit > to - 400); return a ? a.s.click + 20 : 1e12; };
+  const spotsIn = (from, to) => { const out = []; for (let t = Math.max(0, from); t <= Math.min(to, at); t += 120) { const c = cursorAt(take, sourceAt({ clips }, t).t); if (c) out.push(c); } return out; }, held = [];
+  for (const l of lifts.sort((a, b) => b.weight - a.weight || a.from - b.from)) { let { from, to } = l; for (const h of st.short ? held : [...held, ...pops]) if ((h.from ?? h.at) < to && h.to > from) { if ((h.from ?? h.at) - from >= to - h.to) to = (h.from ?? h.at) - 60; else from = h.to + 60; } if (to - from >= (l.weight > 1 ? 420 : 700)) held.push({ from: R(from), to: R(to), rect: l.rect, stop: R(last0(to)) }); }
+  held.sort((a, b) => a.from - b.from);
+  if (st.short) return { kind: 'scene', id: scene.id, title: script.title, size, clips, cam: phoneCam(shots, acts, at, size, st, seenAt, [...pops.map((q) => q.at), ...clips.filter((c) => c.cut).map((c) => c.at)], voice, spotsIn), lifts: held, panels, voice, clicks, keys, beats, acts: acts.map(({ from, hit, s }) => ({ at: R(from), hit: R(hit), n: s.n })), chase: [], focus: focus.filter((f) => !pops.some((q) => f.from < q.to && f.to > q.at)).map((f) => { const hit = acts.find((a) => a.hit > f.from && a.hit < f.to)?.hit; return hit ? { ...f, to: R(hit + 200) } : f; }), pops, wins, dur: at }; // once it is pressed, the picture has gone on
   // A shot too short to be read is not worth a move: the one before it simply lasts.
   for (let i = 1; i < shots.length; i++) if (shots[i].to - shots[i].from < (shots[i].rect ? 1500 : 1100) && i + 1 < shots.length) { shots[i - 1].to = shots[i].to; shots.splice(i, 1); if (shots[i] && String(shots[i].rect) === String(shots[i - 1].rect)) { shots[i - 1].to = shots[i].to; shots.splice(i, 1); } i--; }
   const pop = (l) => l.why === 'popup' || l.why === 'part', around0 = (l) => { const all = seenAt(l.from + 900), p = pop(l) && want.find((w) => w.why === 'popup' && w.from <= l.from + 900 && w.to > l.from)?.rect; return p ? all.filter(([, x, y, w, h]) => x >= p[0] - 2 && y >= p[1] - 2 && x + w <= p[0] + p[2] + 2 && y + h <= p[1] + p[3] + 2) : all; };
+  const known = (l) => { const now = around0(l); return pop(l) ? now : now.length ? [...now, ...seenAt(l.from + 50), ...seenAt(l.to - 100)] : null; }; // null: nobody knows what is on the screen, so nothing is risked
   // A word that is spoken gets a gentle lean, with what belongs to it still in view; the frame around it does the pointing.
   const [FW, FH] = st.frame, sat = seatOf(FW, FH, size, 0, st.low), wide = [FW / sat.w, FH / sat.h];
-  const see = (l) => (l.view ||= frameOn(/^(line|show|part)$/.test(l.why) ? rowOf(l.rect, around0(l), size) : l.rect, size, 1 + (st.zoom - 1) * (l.why === 'line' || l.why === 'part' ? 0.5 : l.why === 'typing' ? 0.7 : 1), around0(l), l.why === 'popup' ? 1.4 : 1, wide));
+  const see = (l) => (l.view ||= frameOn(/^(line|show|part)$/.test(l.why) ? rowOf(l.rect, around0(l), size) : l.rect, size, 1 + (st.zoom - 1) * (l.why === 'line' || l.why === 'part' ? 0.5 : l.why === 'typing' ? 0.7 : 1), known(l), l.why === 'popup' ? 1.4 : 1, wide, spotsIn(l.from - 200, l.to + 300)));
   // Nothing is ever clicked outside the picture.
   for (const { hit, from, s } of acts) { if (!s.rect || !s.click) continue; const sh = shots.find((x) => x.from <= hit && x.to > hit); if (!sh?.rect || holds(see(sh), s.rect, size)) continue; const both = around(sh.rect, s.rect); if (viewOf(both, size, st.zoom).z >= 1.2) { sh.rect = both; sh.view = null; } else { const i = shots.indexOf(sh), cut = Math.max(sh.from, from - 200), rest = { ...sh, from: R(hit + 500) }; sh.to = cut; shots.splice(i + 1, 0, { from: cut, to: Math.min(rest.to, R(hit + 500)), rect: null }, ...(rest.to - rest.from > 1500 ? [rest] : [])); if (sh.to - sh.from < 1100) shots.splice(i, 1); } }
   const cam = [{ from: 0, to: 0, ...viewOf(null, size) }];
   for (const l of shots) {
-    const now = cam.at(-1); if (now.z > 1 && l.rect && holds(now, l.rect, size) && now.z >= see(l).z * 0.8) continue;
+    const now = cam.at(-1); if (now.z > 1 && l.rect && holds(now, l.rect, size) && now.z >= see(l).z * 0.8 && clean(now, size, around0(l), spotsIn(l.from, l.to), wide)) continue;
     const v = see(l); if (Math.abs(v.z - now.z) < 0.06 && Math.hypot(v.x - now.x, v.y - now.y) * now.z < size[0] * 0.06) continue;
     const ms = clamp(560 + Math.hypot(v.x - now.x, v.y - now.y) * 0.5 + Math.abs(v.z - now.z) * 280, 660, 1150) / st.pace, from = Math.max(now.to, l.from - ms * 0.35, st.enter * 1000); if (from > at - 700) continue;
     cam.push({ from: R(from), to: R(from + ms), ...v });
@@ -204,7 +226,7 @@ function sceneOf(scene, script, st, { start: begins = true, end: ends = false } 
     const z = a.z * (1 + Math.min(st.drift, (end - from) * 0.000009)); cam.splice(i + 1, 0, { from: R(from), to: R(end), slow: true, z, x: a.x, y: a.y });
   }
   keys.sort((a, b) => a.at - b.at);
-  return { kind: 'scene', id: scene.id, title: script.title, size, clips, cam, voice, clicks, keys, beats, acts: acts.map(({ from, hit, s }) => ({ at: R(from), hit: R(hit), n: s.n })), chase: st.follow ? chase : [], focus: st.follow ? focus.filter((f) => !pops.some((q) => f.from < q.to && f.to > q.at)) : [], pops, wins, dur: at };
+  return { kind: 'scene', id: scene.id, title: script.title, size, clips, cam, voice, clicks, keys, beats, acts: acts.map(({ from, hit, s }) => ({ at: R(from), hit: R(hit), n: s.n })), chase: st.follow ? chase : [], lifts: st.follow ? held : [], panels, focus: st.follow ? focus.filter((f) => !pops.some((q) => f.from < q.to && f.to > q.at)) : [], pops, wins, dur: at };
 }
 
 // Which moment of the take is on screen at t, and the clip it belongs to.
@@ -268,60 +290,59 @@ function reelOf(shot, dur, cold, all = [], show = []) {
   return [...pick.map(([s, [a, b, rect]], i) => { const each = i + 1 < pick.length ? R((room * share(i)) / sum) : R(room) - at, r = { shot: s.id, take: s.take.id, a, b: Math.min(b, a + each), at, dur: each, ...(cold ? { v: Object.values(frameOn(rect, s.take.size, 1.55)).map((x) => R(x * 100) / 100) } : {}) }; at += each; return r; }), { ...end, at, dur: dur - at }];
 }
 // ---------- For a phone ----------
-// In a short the app is not a window on a desk, it is the picture: it covers the frame from side to side, and a wide program
-// is only ever seen in part. k: how large one point of the window is at its smallest.
-export function coverOf(W, H, [a, b]) { return Math.max(W / a, ((H / W > 1.5 ? 0.6 : 1) * H) / b); }
-// Where the window's corner lands when the camera looks at a spot. The spot sits above the middle, clear of the captions and of
-// what the phone app puts over the picture, and lower while large words stand at the top.
+// In a short the app is not a window on a desk, it is the picture: it goes from side to side. But nothing of it is ever out of
+// the frame unless a close-up leaves it out whole. k: how large one point of the window is when all of it is there.
+export function coverOf(W, H, [a, b]) { return Math.min(W / a, ((H / W > 1.5 ? 0.89 : 0.96) * H) / b); }
+// Where the window's corner lands when the camera looks at a spot. In a close-up the spot sits above the middle, clear of the
+// captions and of what the phone app puts over the picture. low: large words stand at the top.
 export function placeOn(W, H, size, v, low = false) {
-  const z = coverOf(W, H, size) * v.z, w = size[0] * z, h = size[1] * z, tall = H / W > 1.5, mid = H * (low ? 0.48 : tall ? 0.37 : 0.5), top = H * (low ? 0.32 : tall ? 0.16 : 0), end = H * (tall ? 0.57 : 1) - h;
-  return { x: w <= W + 1 ? (W - w) / 2 : clamp(W / 2 - v.x * z, W - w, 0), y: end > top ? mid - h / 2 : clamp(mid - v.y * z, end, top), w, h, z };
+  const z = coverOf(W, H, size) * v.z, w = size[0] * z, h = size[1] * z, tall = H / W > 1.5, room = H - h, rest = h > H * 0.6 ? (low ? room * 0.94 : room * 0.45) : H * (tall ? (low ? 0.5 : 0.41) : 0.5) - h / 2, near = clamp((v.z - 1) / 0.12, 0, 1);
+  const close = clamp(H * (low ? 0.48 : tall ? 0.37 : 0.5) - v.y * z, Math.min(H * (tall ? 0.6 : 1) - h, H * 0.06), H * (low ? 0.3 : tall ? 0.16 : 0));
+  return { x: w <= W + 1 ? (W - w) / 2 : clamp(W / 2 - v.x * z, W - w, 0), y: rest + (close - rest) * near, w, h, z };
 }
-// As close to a thing as it still fits with some air around it, moved sideways so that as few words as possible are cut.
-export function closeOn(rect, size, [W, H], names = [], most = 9) {
-  const k = coverOf(W, H, size), U = Math.sqrt(W * H) * 0.75; if (!rect) return { x: size[0] / 2, y: size[1] / 2, z: 1 };
-  const [x, y, w, h] = rect, big = clamp(Math.min((W * 0.9) / (w * k), (H * 0.4) / (h * k), (2.5 * U) / 1080 / k), 1, most); let best = null, least = Infinity;
-  for (let z = big; z > 0.999; z -= Math.max(0.08, big * 0.06)) {
-    const see = W / (k * z), tall = (H * 0.62) / (k * z), a = clamp(x + w - see * 0.98, 0, size[0] - see), b = clamp(x - see * 0.02, 0, size[0] - see); if (see < w * 0.98 && z > 1.05) continue;
-    for (const q of [0, 0.25, 0.5, 0.75, 1]) {
-      const l = size[0] <= see ? (size[0] - see) / 2 : Math.min(a, b) + Math.abs(b - a) * q; let cut = 0;
-      for (const [, nx, ny, nw, nh] of names) { if (nh > 90 || Math.abs(ny + nh / 2 - y - h / 2) > tall / 2) continue; const part = (Math.min(nx + nw, l + see) - Math.max(nx, l)) / Math.max(nw, 1); if (part > 0.02 && part < 0.97) cut++; }
-      const cost = cut * 0.09 + ((big - z) / big) * 0.7 + (Math.abs(l + see / 2 - x - w / 2) / see) * 0.3; if (cost < least) { least = cost; best = { x: l + see / 2, y: y + h / 2, z }; }
-    }
+const AFAR = 0.93; // the whole window with a little air around it
+export const LEAN = 0.045; // how much closer a short gets while it looks at one thing
+// As close to a thing as it still fits with some air around it. Only a view that cuts nothing counts: every word is whole or
+// gone, and the pointer is in it. When there is none, all of the window is shown.
+export function closeOn(rect, size, [W, H], names = [], spots = [], most = 9) {
+  const whole = { x: size[0] / 2, y: size[1] / 2, z: AFAR }, k = coverOf(W, H, size), U = Math.sqrt(W * H) * 0.75, tall = H / W > 1.5; if (!rect) return whole;
+  const [x, y, w, h] = rect, big = clamp(Math.min((W * 0.94) / (w * k), (H * 0.42) / (h * k), (2.5 * U) / 1080 / k), 1, most) / (1 + LEAN); if (big < 1.1) return whole; let best = whole, least = Infinity;
+  const fits = (v) => { const s = placeOn(W, H, size, v), at = ([a, b, c, d]) => [s.x + a * s.z, s.y + b * s.z, c * s.z, d * s.z], [X, Y, B, D] = at(rect), m = W * 0.012; if (X < m || X + B > W - m || Y < H * 0.05 || Y + D > H * (tall ? 0.61 : 0.95)) return false; return spots.every(([a, b]) => { const [p, q] = at([a, b, 0, 0]); return p >= m && q >= m && p <= W - U * 0.04 && q <= H - U * 0.05; }) && !names.some(([, ...r]) => { const [a, b, c, d] = at(r); return b < H && b + d > 0 && a < W && a + c > 0 && (a < 2 || a + c > W - 2); }); };
+  for (let z = big; z > 1.09; z -= Math.max(0.05, big * 0.04)) {
+    const see = W / (k * z), a = x + w - see * 0.98, b = x - see * 0.02;
+    for (const q of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9, 0, 1]) { const v = { x: clamp(Math.min(a, b) + Math.abs(b - a) * q + see / 2, Math.min(see, size[0]) / 2, size[0] - Math.min(see, size[0]) / 2), y: y + h / 2, z }, cost = ((big - z) / big) * 0.7 + (Math.abs(v.x - x - w / 2) / see) * 0.3; if (cost < least && fits(v) && fits({ ...v, z: z * (1 + LEAN) })) { least = cost; best = v; } }
   }
-  return best || { x: x + w / 2, y: y + h / 2, z: 1 };
+  return best;
 }
-const inkOf = (s) => { const all = (s.seen || []).filter(([n]) => s.shown?.includes(n)).map((x) => x.slice(1)); return all.length ? all.reduce(around) : null; }; // where the new words of a step are
 const REST = 2100; // the longest a short looks at anything without something happening
 // The camera of a short. It is always on what matters now, gets there in a blink, and never settles: while nothing else
 // happens it leans in, and at a word of the narrator it jumps closer or back.
-function phoneCam(shots, acts, dur, size, st, seenAt, events, voice) {
-  const words = voice.flatMap((v) => captions(v, PHRASE).map((c) => c.at)), cam = [];
+function phoneCam(shots, acts, dur, size, st, seenAt, events, voice, spotsIn) {
+  const words = voice.flatMap((v) => captions(v, PHRASE).map((c) => c.at)), cam = [], WHOLE = { x: size[0] / 2, y: size[1] / 2, z: AFAR };
   // Without a wish of its own a moment belongs to what came of the last action.
-  const goal = (l) => { const pop = /^(part|click)$/.test(l.why) && acts.findLast((x) => x.from < l.from - 10 && (x.s.popup || x.s.shut || x.s.moved)); if (pop && pop.s.popup) return pop.s.popup; if (l.rect) return l.rect; const a = acts.findLast((x) => x.from <= l.from + 50); return l.why === 'page' || !a ? null : a.s.popup || a.s.result || inkOf(a.s) || (a.s.drawn || a.s.moved || a.s.gone > 2 ? null : a.s.rect); };
-  const drawn = (l) => !l.rect && acts.findLast((x) => x.from <= l.from + 50 && !x.s.popup && !x.s.result && inkOf(x.s)); // what is painted moves about, so nothing is lined up with it
-  const list = shots.map((l) => ({ from: l.from, to: l.to, v: closeOn(/^(line|show)$/.test(l.why) ? rowOf(l.rect, seenAt(l.from + 900), size) : goal(l), size, st.frame, drawn(l) ? [] : seenAt(l.from + 900)) }));
-  for (let i = 1; i < list.length; i++) if (list[i].to - list[i].from < 380 || (Math.abs(list[i].v.z / list[i - 1].v.z - 1) < 0.08 && Math.hypot(list[i].v.x - list[i - 1].v.x, list[i].v.y - list[i - 1].v.y) < size[0] * 0.05)) { list[i - 1].to = list[i].to; list.splice(i--, 1); }
-  if (list.length > 1 && list[0].to - list[0].from < 650) { list[1].from = list[0].from; list.shift(); }
-  const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * a.z > size[0] * 0.8;
+  const goal = (l) => { const pop = l.why === 'part' && acts.findLast((x) => x.from < l.from - 10 && (x.s.popup || x.s.shut || x.s.moved)); if (pop && pop.s.popup) return pop.s.popup; if (l.rect) return l.rect; const a = acts.findLast((x) => x.from <= l.from + 50); return l.why === 'page' || !a ? null : a.s.popup || a.s.result || null; }, away = (r) => (r && acts.some((x) => String(x.s.popup) === String(r)) && panelOf(r, size, st.frame, true) ? null : r); // a pop-up that comes forward by itself needs no camera
+  const list = shots.map((l) => { const rect = /^(line|show)$/.test(l.why) ? rowOf(l.rect, seenAt(l.from + 900), size) : away(goal(l)), over = acts.find((x) => x.s.popup && String(x.s.popup) === String(rect)), all = [l.from + 100, l.from + 900, (l.from + l.to) / 2, l.to - 100].flatMap(seenAt), [x, y, w, h] = rect || []; return { from: l.from, to: l.to, v: closeOn(rect, size, st.frame, over ? all.filter(([, a, b, c, d]) => a >= x - 2 && b >= y - 2 && a + c <= x + w + 2 && b + d <= y + h + 2) : all, spotsIn(l.from, l.to)) }; });
+  for (let i = 1; i < list.length; i++) if (list[i].to - list[i].from < 380 || (Math.abs(list[i].v.z / list[i - 1].v.z - 1) < 0.08 && Math.hypot(list[i].v.x - list[i - 1].v.x, list[i].v.y - list[i - 1].v.y) < size[0] * 0.05)) { if (list[i].v.z !== list[i - 1].v.z) list[i - 1].v = WHOLE; list[i - 1].to = list[i].to; list.splice(i--, 1); }
+  if (list.length > 1 && list[0].to - list[0].from < 650) { list[1] = { ...list[1], from: list[0].from, v: WHOLE }; list.shift(); }
   list.forEach((l, i) => {
-    const end = list[i + 1]?.from ?? dur, was = cam.at(-1), ms = !was || far(was, l.v) ? 0 : 300, from = R(l.from); cam.push({ from, to: R(from + ms), ...l.v }); let at = from + ms, close = false;
-    // Halves of what is left, each no longer than the eye stays, broken where the voice starts a new group of words.
+    const end = list[i + 1]?.from ?? dur, was = cam.at(-1), ms = was && Math.abs(was.z - l.v.z) < 0.4 ? 300 : 0, from = R(l.from); cam.push({ from, to: R(from + ms), ...l.v }); let at = from + ms, turn = false;
+    // Halves of what is left, each no longer than the eye stays, broken where the voice starts a new group of words. A close-up
+    // takes turns with the whole window, and the whole window comes a step nearer.
     while (at < end - 120) {
       let next = end; const calm = events.filter((e) => e > at + 500 && e < end).at(0) ?? Infinity; if (end - at > REST + 500) { const t = words.filter((w) => w > at + 900 && w < Math.min(at + REST, end - 600)).at(-1) ?? at + REST * 0.85; next = calm < t ? calm : t; }
-      const v = cam.at(-1), lean = 1 + Math.min(0.05, (next - at) * 0.000022); cam.push({ from: R(at), to: R(next), slow: true, x: v.x, y: v.y, z: v.z * lean }); if (next >= end) break;
-      close = !close; const z = l.v.z * (close ? 1.2 : 1); cam.push({ from: R(next), to: R(next), jump: true, x: l.v.x, y: l.v.y, z }); at = next;
+      const v = cam.at(-1), z = v.z > 0.99 && v.z < 1.01 ? 1 - Math.min(0.03, (next - at) * 0.000014) : v.z * (1 + Math.min(LEAN, (next - at) * 0.00002)); cam.push({ from: R(at), to: R(next), slow: true, x: v.x, y: v.y, z }); if (next >= end) break;
+      turn = !turn; const to = !turn ? l.v : l.v.z > 1 ? WHOLE : { ...WHOLE, z: 1 }; cam.push({ from: R(next), to: R(next), jump: true, ...to }); at = next;
     }
   });
-  return cam.length ? cam : [{ from: 0, to: 0, ...closeOn(null, size) }];
+  return cam.length ? cam : [{ from: 0, to: 0, ...WHOLE }];
 }
 // The first and the last words of a short stand over quick moments, a new one about every second. A moment that comes back goes
 // on where it was, closer.
 function flashes(moments, dur, frame, start = 0) {
   const n = Math.max(1, Math.round(dur / 1250)), each = dur / n, used = new Map(), out = [];
   for (let i = 0; i < n; i++) {
-    const [s, [a, b, rect]] = moments[(i + start) % moments.length], k = used.get(s.id) || 0, at = R(i * each), end = R((i + 1) * each), step = s.take.steps.findLast((x) => x.t0 <= a + 400) || {}, names = rect ? step.seen || [] : [], v = closeOn(rect || inkOf(step), s.take.size, frame, names), from = a + k * each < b - 300 ? a + k * each : a; used.set(s.id, k + 1);
-    out.push({ shot: s.id, take: s.take.id, a: R(from), b: R(Math.min(b, from + end - at)), at, dur: end - at, v: [v.x, v.y, v.z * (k % 2 ? 1.22 : 1)].map((x) => R(x * 100) / 100) });
+    const [s, [a, b, rect]] = moments[(i + start) % moments.length], k = used.get(s.id) || 0, at = R(i * each), end = R((i + 1) * each), step = s.take.steps.findLast((x) => x.t0 <= a + 400) || {}, v = closeOn(rect, s.take.size, frame, within(step.seen || [], s.take.size)), from = a + k * each < b - 300 ? a + k * each : a; used.set(s.id, k + 1);
+    out.push({ shot: s.id, take: s.take.id, a: R(from), b: R(Math.min(b, from + end - at)), at, dur: end - at, v: (k % 2 ? [s.take.size[0] / 2, s.take.size[1] / 2, v.z > 1 ? AFAR : 1] : [v.x, v.y, v.z]).map((x) => R(x * 100) / 100) });
   }
   return out;
 }

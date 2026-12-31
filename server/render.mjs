@@ -11,11 +11,11 @@ import { SOUNDS, sound } from '../shared/sound.js';
 import { along, musicGain, srt, swell, timeline } from '../shared/timeline.js';
 import { readWav, resample, writeWav } from '../shared/wave.js';
 import { openBrowser } from './camera.mjs';
-import { ffmpeg, start } from './ffmpeg.mjs';
+import { halt, ffmpeg, start } from './ffmpeg.mjs';
 import { bed } from './music.mjs';
 import { FILMS, dirOf } from './store.mjs';
 
-const VERSION = 7; // raise when compose.js draws something differently
+const VERSION = 8; // raise when compose.js draws something differently
 const sinks = new Map();
 // The render page posts its pictures here. Waiting for FFmpeg is what keeps memory flat.
 export async function receive(id, body) { const s = sinks.get(id); if (!s) throw Object.assign(new Error('gone'), { status: 410 }); s.frames(+s.n); for await (const b of body) if (!s.p.stdin.write(b)) { const c = new AbortController(); await Promise.race([once(s.p.stdin, 'drain', c), once(s.p, 'close', c)]).finally(() => c.abort()); } }
@@ -52,7 +52,7 @@ export async function render(project, { base, token, signal, note = () => {} }) 
   });
   const total = jobs.at(-1).last, todo = jobs.filter((j) => !existsSync(j.file)); let done = total - todo.reduce((n, j) => n + j.last - j.first, 0); const tick = (n) => { done += n; note('Drawing', Math.min(0.94, (done / total) * 0.94)); }; tick(0);
   if (todo.length) {
-    const stage = await pageFor(base, token, project), stop = () => { for (const s of sinks.values()) s.p.kill(); stage.close(); }; signal?.addEventListener('abort', stop, { once: true });
+    const stage = await pageFor(base, token, project), stop = () => { for (const s of sinks.values()) halt(s.p); stage.close(); }; signal?.addEventListener('abort', stop, { once: true });
     try {
       const queue = [...todo].sort((a, b) => b.last - b.first - (a.last - a.first)), hands = Math.min(queue.length, Math.max(1, Math.min(3, Math.floor(availableParallelism() / 2))));
       await Promise.all(Array.from({ length: hands }, async () => {
@@ -61,7 +61,7 @@ export async function render(project, { base, token, signal, note = () => {} }) 
           signal?.throwIfAborted(); const id = randomUUID(), tmp = `${j.file}.part`;
           const { p, done: packed } = start(['-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', 'pipe:0', ...COLOR, '-c:v', 'libx264', '-preset', 'fast', '-crf', size >= 2160 ? '19' : '17', '-profile:v', 'high', '-g', String(fps * 2), '-video_track_timescale', '15360', '-f', 'mp4', tmp], { signal });
           sinks.set(id, { p, n: 0, frames: tick });
-          try { await page.evaluate((x) => window.make(x), { W, H, fps, first: j.first, last: j.last, to: `/render/${id}?` }); p.stdin.end(); await packed; renameSync(tmp, j.file); } catch (e) { p.kill(); signal?.throwIfAborted(); await packed.catch((x) => { if (x.message.startsWith('FFmpeg:')) throw x; }); throw new Error(`The film could not be drawn: ${e.message.split('\n')[0]}`, { cause: e }); } finally { sinks.delete(id); rmSync(tmp, { force: true }); }
+          try { await page.evaluate((x) => window.make(x), { W, H, fps, first: j.first, last: j.last, to: `/render/${id}?` }); p.stdin.end(); await packed; renameSync(tmp, j.file); } catch (e) { halt(p); signal?.throwIfAborted(); await packed.catch((x) => { if (x.message.startsWith('FFmpeg:')) throw x; }); throw new Error(`The film could not be drawn: ${e.message.split('\n')[0]}`, { cause: e }); } finally { sinks.delete(id); rmSync(tmp, { force: true }); }
         }
       }));
     } finally { signal?.removeEventListener('abort', stop); await stage.close(); }
