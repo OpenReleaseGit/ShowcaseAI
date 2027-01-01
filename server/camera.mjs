@@ -102,7 +102,8 @@ export class Camera extends Recorder {
     const t0 = Date.now(), usual = (this.usual ||= new Set()), late = (this.lateness ||= new Map()); let was = null, r;
     for (;;) {
       this.signal?.throwIfAborted(); r = await page.evaluate((u) => window.__sc.rests(u), [...usual]).catch(() => null); const gone = Date.now() - t0; if (!r) { if (gone > 9000) return true; await pause(150); continue; }
-      const alike = was && was.length === r.pose.length && r.pose.filter((x, i) => x !== was[i]).length <= r.pose.length * 0.1, net = [...busy.values()].some((at) => Date.now() - at < 2500); was = r.pose;
+      // A screen that has stood still for a while needs no second look to be sure of it. What only glides is among the marks.
+      const alike = was ? was.length === r.pose.length && r.pose.filter((x, i) => x !== was[i]).length <= r.pose.length * 0.1 : r.quiet > 300, net = [...busy.values()].some((at) => Date.now() - at < 2500); was = r.pose;
       if (!(r.marks.some(([k]) => gone < PATIENCE[k]) || (!alike && gone < 2200) || (net && gone < 5000) || (r.quiet < 220 && gone < 3000))) break; await pause(110);
     }
     // A wheel that never stops, or a surface that is meant to be empty, is part of the app.
@@ -111,7 +112,7 @@ export class Camera extends Recorder {
   // A picture of the screen as it is now, taken for the purpose: the last frame of the recording can be a moment old. The
   // pointer steps aside first, so that no tooltip lies over it. Over an open menu it stays, because some close without it.
   async shot(popup) {
-    if (popup?.kind !== 'menu') { const r = popup?.rect, inside = r && this.mouse[0] > r[0] && this.mouse[0] < r[0] + r[2] && this.mouse[1] > r[1] && this.mouse[1] < r[1] + r[3]; if (inside || !r) { this.mouse = inside ? [r[0] + 4, r[1] + 4] : [this.view[0] - 3, this.view[1] * 0.5]; await this.point(...this.mouse).catch(() => {}); await pause(200); } }
+    if (popup?.kind !== 'menu') { const r = popup?.rect, inside = r && this.mouse[0] > r[0] && this.mouse[0] < r[0] + r[2] && this.mouse[1] > r[1] && this.mouse[1] < r[1] + r[3]; if (inside || !r) { this.mouse = inside ? [r[0] + 4, r[1] + 4] : [this.view[0] - 3, this.view[1] * 0.5]; await this.point(...this.mouse).catch(() => {}); await pause(50); if (await this.page.evaluate(() => document.getAnimations().some((a) => a.playState === 'running') || window.__sc.quiet() < 60).catch(() => false)) await pause(170); } }
     const b = await Promise.race([this.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86 }).then((x) => Buffer.from(x.data, 'base64')), pause(5000)]).catch(() => null); return b || this.last;
   }
   // The questions of the app that nobody answers, when that is all of them.
