@@ -154,11 +154,17 @@ export const SHOOT_KEYS = ['viewport', 'typing', 'aspect'];
 
 const HEX = /^#[0-9a-f]{6}$/i, FILE = /^[0-9a-f]{12}\.(jpg|png|webp)$/, GIVEN = /^[0-9a-f]{12}\.(jpg|png|webp|txt)$/;
 export const OUTLINE_MOST = 20, FILES_MOST = 10;
+// What a person pressed on the pictures of the index, one after the other. It is carried out exactly like that.
+export const PRESSES_MOST = 40, PRESS = { click: 'Click', double: 'Double-click', right: 'Right-click', type: 'Type', choose: 'Choose', press: 'Press key', hover: 'Point at', scroll: 'Scroll', show: 'Talk about', wait: 'Wait for' };
+export function cleanPresses(list) {
+  const text = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+  return (Array.isArray(list) ? list : []).slice(0, PRESSES_MOST).map((m) => ({ do: Object.hasOwn(PRESS, m?.do) ? m.do : '', ...(text(m?.on, 120) ? { on: text(m.on, 120) } : {}), ...(m?.text != null ? { text: String(m.text).slice(0, 600) } : {}), ...(text(m?.key, 40) ? { key: text(m.key, 40) } : {}), ...(text(m?.for, 80) ? { for: text(m.for, 80) } : {}), ...(+m?.by ? { by: +m.by } : {}), ...(m?.enter ? { enter: true } : {}), ...(/^S\d{1,5}$/.test(m?.at || '') ? { at: m.at } : {}), label: text(m?.label, 90) })).filter((m) => m.do && (m.on || (m.do === 'press' && m.key) || (m.do === 'wait' && m.for) || m.do === 'scroll'));
+}
 // The steps of the instructions: what to show, in order. Each is a sentence and, if the person gave one, a page of the app's
 // index and a picture.
 export function cleanOutline(list) {
   if (!Array.isArray(list)) return [];
-  return list.slice(0, 200).map((s) => ({ text: String(s?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 800), ...(/^S\d{1,5}$/.test(s?.page?.id || '') ? { page: { id: s.page.id, name: String(s.page.name || '').slice(0, 60) } } : {}), ...(FILE.test(s?.image || '') ? { image: s.image } : {}) })).filter((s) => s.text || s.image || s.page).slice(0, OUTLINE_MOST);
+  return list.slice(0, 200).map((s) => ({ text: String(s?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 800), ...(/^S\d{1,5}$/.test(s?.page?.id || '') ? { page: { id: s.page.id, name: String(s.page.name || '').slice(0, 60) } } : {}), ...(FILE.test(s?.image || '') ? { image: s.image } : {}), ...(cleanPresses(s?.moves).length ? { moves: cleanPresses(s.moves) } : {}) })).filter((s) => s.text || s.image || s.page || s.moves).slice(0, OUTLINE_MOST);
 }
 // What the person uploaded with the instructions: pictures, and notes as plain text.
 export const cleanFiles = (list) => (Array.isArray(list) ? list : []).filter((f) => GIVEN.test(f?.file || '')).slice(0, FILES_MOST).map((f) => ({ file: f.file, name: String(f.name || 'File').replace(/[\r\n]+/g, ' ').slice(0, 80) }));

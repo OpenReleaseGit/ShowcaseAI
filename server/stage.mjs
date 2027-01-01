@@ -55,6 +55,7 @@ export class Stage {
     }
   }
 }
+const WAIT = /^(loading|please wait|scanning|initiali[sz]ing|starting|opening|preparing)\b.{0,40}(…|\.{2,3}|%)$/i;
 const inside = (r, [x, y, w, h]) => { const cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2; return cx >= x && cx < x + w && cy >= y && cy < y + h; };
 // Programs that bring the engine of a browser along.
 export function isChromium(path) { const d = dirname(path); return ['resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'libcef.dll'].filter((f) => existsSync(join(d, f))).length >= 2; }
@@ -103,6 +104,13 @@ export class Desk extends Recorder {
     }
     await this.stage.ask('mouse', { type: 'move', x: Math.round(this.mouse[0]), y: Math.round(this.mouse[1]) }).catch(() => {}); return n;
   }
+  // Waits until the program has finished drawing: its picture stands still and no longer says that it is loading.
+  async ready() {
+    const t0 = Date.now(), usual = (this.usual ||= new Set()); let says;
+    for (;;) { this.signal?.throwIfAborted(); const { quiet } = await this.stage.ask('state'), gone = Date.now() - t0; if (quiet < 420 && gone < 3500) { await pause(90); continue; } says = (await this.read().catch(() => ({ items: [] }))).items.find((x) => !x.off && x.name && x.name.length < 60 && !usual.has(x.name) && WAIT.test(x.name))?.name || ''; if (!says || gone > 9000) break; await pause(300); }
+    if (says) usual.add(says); await pause(60); return !!says;
+  }
+  async shot() { return this.last; }
   picture() { return this.last; }
   async read() { const l = await this.stage.ask('look'); return { panes: l.panes, bars: l.bars, url: '', title: l.title || '', items: (l.items || []).map((x) => (x.role === 'option' || x.role === 'treeitem' || (x.role === 'text' && !x.key) ? { ...x, g: x.role } : x)), popup: l.popup ? { rect: l.popup, name: l.menu ? '' : (l.items || []).find((x) => x.role === 'window')?.name || '', kind: l.menu ? 'menu' : 'dialog' } : null, more: !!l.more, size: this.view }; }
   fresh() { return this.stage.ask('fresh').catch(() => {}); }

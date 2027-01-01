@@ -16,7 +16,10 @@ export function MapView({ p, atlas, sel, pick }) {
   const [z, setZ] = useState(0.9), box = useRef(null), { at, w, h } = useMemo(() => layout(atlas), [atlas]), seen = new Set();
   // All of it at first, as long as it can still be read.
   useLayoutEffect(() => { const r = box.current; setZ(Math.min(1.1, Math.max(0.45, Math.min((r.clientWidth - 8) / (w + 64), (r.clientHeight - 8) / (h + 64))))); }, [w, h]);
-  const lines = atlas.edges.filter((e) => e.how !== 'escape' && at[e.from] && at[e.to]).filter((e) => { const k = [e.from, e.to].sort().join(); return !seen.has(k) && seen.add(k); });
+  // From one tab to the next there is always a way. It is drawn once, from the tab that opens first.
+  const num = (s) => +s.id.slice(1), lead = new Map(); for (const s of atlas.screens) for (const k of Object.keys(s.spot || {})) { const o = lead.get(k); if (!o || num(s) < num(o)) lead.set(k, s); }
+  const row = (e) => { const [a, b] = [e.from, e.to].map((id) => atlas.screens.find((s) => s.id === id)?.spot || {}), k = Object.keys(a).find((x) => x in b); return !k || lead.get(k).id === e.from; };
+  const lines = atlas.edges.filter((e) => e.how !== 'escape' && at[e.from] && at[e.to] && row(e)).filter((e) => { const k = [e.from, e.to].sort().join(); return !seen.has(k) && seen.add(k); });
   return <div className="map"><div className="map-z"><IconBtn label="Smaller" onClick={() => setZ(Math.max(0.4, z - 0.15))}><Minus size={14} /></IconBtn><span>{Math.round(z * 100)}%</span><IconBtn label="Larger" onClick={() => setZ(Math.min(1.5, z + 0.15))}><Plus size={14} /></IconBtn></div>
     <div className="map-s" ref={box}><div style={{ width: (w + 64) * z, height: (h + 64) * z }}><div className="map-i" style={{ width: w + 64, height: h + 64, transform: `scale(${z})` }}>
       <svg width={w + 64} height={h + 64} aria-hidden="true"><g transform="translate(32 32)">{lines.map((e, i) => { const [a, b] = at[e.from], [c, d] = at[e.to], back = c <= a, x1 = a + (back ? 0 : W), x2 = c + (back ? W : 0), y1 = b + H / 2, y2 = d + H / 2, same = a === c, on = sel === e.from || sel === e.to; return <path key={i} className={on ? 'on' : ''} d={same ? `M${a + W} ${y1} C${a + W + 46} ${y1} ${a + W + 46} ${y2} ${a + W} ${y2}` : `M${x1} ${y1} C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`} />; })}</g></svg>

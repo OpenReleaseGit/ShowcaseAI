@@ -66,7 +66,7 @@ export function adopt(project, brief) {
   const dir = assetsOf(project), take = (f) => { if (!GIVEN.test(f || '')) return ''; const to = join(dir, f); if (existsSync(to)) return f; const from = join(INBOX, f); if (!existsSync(from)) return ''; mkdirSync(dir, { recursive: true }); copyFileSync(from, to); rmSync(from, { force: true }); return f; };
   brief.bgImage = take(brief.bgImage); if (brief.bg === 'image' && !brief.bgImage) brief.bg = 'auto';
   if (!SONG.test(brief.musicFile || '') || !existsSync(join(dir, brief.musicFile))) brief.musicFile = ''; if (brief.music === 'own' && !brief.musicFile) brief.music = 'none';
-  brief.outline = (brief.outline || []).map((s) => { const image = take(s.image); return { text: s.text, ...(s.page ? { page: s.page } : {}), ...(image ? { image } : {}) }; }).filter((s) => s.text || s.image || s.page);
+  brief.outline = (brief.outline || []).map((s) => { const image = take(s.image); return { text: s.text, ...(s.page ? { page: s.page } : {}), ...(image ? { image } : {}), ...(s.moves ? { moves: s.moves } : {}) }; }).filter((s) => s.text || s.image || s.moves || s.page);
   brief.files = (brief.files || []).filter((f) => take(f.file));
   return brief;
 }

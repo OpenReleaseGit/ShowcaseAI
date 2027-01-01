@@ -1,10 +1,11 @@
 // Where a person says what the video should be: room to write, steps in order, pages picked from the app's index, and
 // files of their own. Everything is saved while it is typed.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, FileText, ImagePlus, PanelTop, Plus, Search, Trash2, Upload, X } from 'lucide-react';
-import { FILES_MOST, INTENTS, OUTLINE_MOST } from '../../../shared/options.js';
+import { ArrowDown, ArrowUp, Check, FileText, ImagePlus, MousePointerClick, PanelTop, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import { FILES_MOST, INTENTS, OUTLINE_MOST, PRESS } from '../../../shared/options.js';
 import { assetUrl, go, toast, upload } from '../lib/api.js';
 import { shotOf } from './Map.jsx';
+import Presses, { sayOf } from './Presses.jsx';
 import { Area, Btn, Cards, Field, IconBtn, Sheet } from './kit.jsx';
 
 const IMAGES = 'image/png,image/jpeg,image/webp', FILES = `${IMAGES},.pdf,.docx,.pptx,.txt,.md,.csv,.json,.html,.srt`, pic = (f) => !f.file.endsWith('.txt');
@@ -18,16 +19,17 @@ function Pages({ p, atlas, many, onPick, onClose }) {
     {many && <footer><span className="dim">{on.length ? `${on.length} picked, in this order` : 'Pick them in the order you want to see them'}</span><Btn kind="pri" disabled={!on.length} onClick={() => { onPick(on.map((id) => page(atlas.screens.find((s) => s.id === id)))); onClose(); }}><Check size={14} />Add {on.length === 1 ? 'the page' : 'the pages'}</Btn></footer>}
   </div></Sheet>;
 }
-function Step({ p, atlas, s, i, n, set, move, remove, pick }) {
+function Step({ p, atlas, s, i, n, set, move, remove, pick, play }) {
   const input = useRef(null), [busy, setBusy] = useState(false), add = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; setBusy(true); const r = await go(() => upload(`/api/projects/${p.id}/assets`, f)); setBusy(false); if (r) set({ image: r.file }); };
   return <li><span className="num" aria-hidden="true">{i + 1}</span>
     <Area rows={2} aria-label={`Step ${i + 1}`} placeholder={s.page ? `What to show on ${s.page.name}, and what to say about it` : i ? 'Drag a task to Friday and show how the week changes' : 'Open the board and add a task'} value={s.text} onChange={(v) => set({ text: v })} />
     {(s.page || s.image) && <div className="with">{s.page && <figure><img src={shotOf(p, s.page.id)} alt="" /><figcaption>{s.page.name}</figcaption><IconBtn label={`Take the page out of step ${i + 1}`} onClick={() => set({ page: undefined })}><X size={13} /></IconBtn></figure>}{s.image && <figure><img src={assetUrl(p.id, s.image)} alt={`Picture for step ${i + 1}`} /><figcaption>Your picture</figcaption><IconBtn label={`Remove the picture from step ${i + 1}`} onClick={() => set({ image: undefined })}><X size={13} /></IconBtn></figure>}</div>}
-    <span className="tools"><input ref={input} type="file" accept={IMAGES} hidden onChange={add} tabIndex={-1} />{atlas && <Btn size="sm" onClick={pick}><PanelTop size={13} />{s.page ? 'Another page' : 'Page'}</Btn>}<Btn size="sm" busy={busy} onClick={() => input.current.click()}><ImagePlus size={13} />{s.image ? 'Another picture' : 'Picture'}</Btn><span className="sp" />
+    {s.moves?.length > 0 && <div className="exact"><b>Exactly these presses</b><ol>{s.moves.map((m, k) => <li key={k}>{PRESS[m.do]} <b>{sayOf(m)}</b>{m.text ? ` “${m.text}”` : ''}</li>)}</ol><IconBtn label={`Remove the presses of step ${i + 1}`} onClick={() => set({ moves: undefined })}><X size={13} /></IconBtn></div>}
+    <span className="tools"><input ref={input} type="file" accept={IMAGES} hidden onChange={add} tabIndex={-1} />{atlas && <Btn size="sm" onClick={pick}><PanelTop size={13} />{s.page ? 'Another page' : 'Page'}</Btn>}{atlas && <Btn size="sm" title="Click through the screens of the index. The video does exactly that." onClick={play}><MousePointerClick size={13} />{s.moves?.length ? 'Change the presses' : 'Exact presses'}</Btn>}<Btn size="sm" busy={busy} onClick={() => input.current.click()}><ImagePlus size={13} />{s.image ? 'Another picture' : 'Picture'}</Btn><span className="sp" />
       <IconBtn label={`Move step ${i + 1} up`} data-up disabled={!i} onClick={() => move(-1)}><ArrowUp size={15} /></IconBtn><IconBtn label={`Move step ${i + 1} down`} data-down disabled={i === n - 1} onClick={() => move(1)}><ArrowDown size={15} /></IconBtn><IconBtn label={`Remove step ${i + 1}`} onClick={remove}><Trash2 size={15} /></IconBtn></span></li>;
 }
 export default function Instructions({ p, atlas, put, locked, late }) {
-  const [d, setD] = useState(() => ({ intent: p.brief.intent, story: p.brief.story, must: p.brief.must, audience: p.brief.audience, files: p.brief.files || [], outline: p.brief.outline.map((s, i) => ({ ...s, _k: i })) })), [said, setSaid] = useState(''), [pick, setPick] = useState(null), [over, setOver] = useState(false), [busy, setBusy] = useState(false);
+  const [d, setD] = useState(() => ({ intent: p.brief.intent, story: p.brief.story, must: p.brief.must, audience: p.brief.audience, files: p.brief.files || [], outline: p.brief.outline.map((s, i) => ({ ...s, _k: i })) })), [said, setSaid] = useState(''), [pick, setPick] = useState(null), [play, setPlay] = useState(null), [over, setOver] = useState(false), [busy, setBusy] = useState(false);
   const t = useRef(null), last = useRef(null), now = useRef(d), box = useRef(null), input = useRef(null), save = useRef(put); useEffect(() => { save.current = put; });
   const flush = useCallback(() => { clearTimeout(t.current); if (last.current) { save.current(last.current); last.current = null; } }, []); useEffect(() => flush, [flush]);
   const change = (x) => { const n = { ...now.current, ...x }; now.current = n; setD(n); last.current = { ...last.current, ...x }; clearTimeout(t.current); t.current = setTimeout(flush, 500); }, list = d.outline, steps = (f) => change({ outline: f(now.current.outline) });
@@ -39,14 +41,15 @@ export default function Instructions({ p, atlas, put, locked, late }) {
     <header><h2>Instructions</h2><p>{late ? 'Changes count the next time the storyboard is written.' : 'Say what the video should be. A sentence is enough, and there is room for as much as you like.'}</p></header>
     <Cards label="Kind of video" className="two" value={d.intent} onChange={(v) => change({ intent: v })} options={Object.entries(INTENTS).map(([k, v]) => [k, v.name, v.line])} />
     <Field label={d.intent === 'feature' ? 'The feature and its story' : 'What the video should show and say'} hint={kind.hint}>{(id, h) => <Area id={id} aria-describedby={h} rows={9} placeholder={d.intent === 'feature' ? 'The calendar view. Drag a task to another day, then show how the board updates. Explain why that beats editing the date by hand.' : 'Show how a team plans a week: create a board, add tasks, invite someone. Keep it calm and to the point, and end on the finished week.'} value={d.story} onChange={(v) => change({ story: v })} />}</Field>
-    <section><div className="brief-h"><h3>Steps</h3><p>Optional. In the order you want to see them, each with a page of the app or a picture of your own.</p></div>
-      {list.length > 0 && <ol ref={box}>{list.map((s, i) => <Step key={s._k ?? i} {...{ p, atlas, s, i }} n={list.length} set={(x) => steps((o) => o.map((y, k) => (k === i ? { ...y, ...x } : y)))} move={(by) => move(i, by)} remove={() => { steps((o) => o.filter((_, k) => k !== i)); setSaid(`Step ${i + 1} removed`); }} pick={() => setPick(i)} />)}</ol>}
+    <section><div className="brief-h"><h3>Steps</h3><p>Optional. In the order you want to see them, each with a page of the app or a picture of your own. Want it done to the letter? Give a step its exact presses, and the AI fills in the rest of the film around it.</p></div>
+      {list.length > 0 && <ol ref={box}>{list.map((s, i) => <Step key={s._k ?? i} {...{ p, atlas, s, i }} n={list.length} set={(x) => steps((o) => o.map((y, k) => (k === i ? { ...y, ...x } : y)))} move={(by) => move(i, by)} remove={() => { steps((o) => o.filter((_, k) => k !== i)); setSaid(`Step ${i + 1} removed`); }} pick={() => setPick(i)} play={() => setPlay(i)} />)}</ol>}
       <div className="acts"><Btn onClick={() => add([{}])} disabled={list.length >= OUTLINE_MOST}><Plus size={14} />Add a step</Btn>{atlas ? <Btn onClick={() => setPick('many')} disabled={list.length >= OUTLINE_MOST}><PanelTop size={14} />Pick pages from the index</Btn> : <span className="dim">Once the app is indexed, its pages can be picked here.</span>}</div></section>
     <section><div className="brief-h"><h3>Your files</h3><p>Optional. Pictures, a script, notes or a list of features, also as PDF, Word or PowerPoint. Drop them anywhere on this page.</p></div>
       {d.files.length > 0 && <ul className="files">{d.files.map((f) => <li key={f.file}>{pic(f) ? <img src={assetUrl(p.id, f.file)} alt="" /> : <FileText size={18} aria-hidden="true" />}<span title={f.name}>{f.name}</span><IconBtn label={`Remove ${f.name}`} onClick={() => change({ files: now.current.files.filter((x) => x.file !== f.file) })}><X size={13} /></IconBtn></li>)}</ul>}
       <div className="acts"><input ref={input} type="file" multiple accept={FILES} hidden tabIndex={-1} onChange={(e) => { const f = [...e.target.files]; e.target.value = ''; give(f); }} /><Btn busy={busy} disabled={d.files.length >= FILES_MOST} onClick={() => input.current.click()}><Upload size={14} />Upload files</Btn></div></section>
     <div className="two-c"><Field label="Must be shown">{(id) => <Area id={id} rows={2} placeholder="Drag and drop on the board, the dark theme" value={d.must} onChange={(v) => change({ must: v })} />}</Field><Field label="Who is watching">{(id) => <Area id={id} rows={2} placeholder="Freelance designers" value={d.audience} onChange={(v) => change({ audience: v })} />}</Field></div>
   </fieldset><span className="sr" role="status">{said}</span>
+    {play != null && atlas && list[play] && <Presses p={p} atlas={atlas} start={list[play].page?.id} moves={list[play].moves || []} onClose={() => setPlay(null)} onDone={(moves) => steps((o) => o.map((s, k) => (k === play ? { ...s, moves: moves.length ? moves : undefined } : s)))} />}
     {pick != null && atlas && <Pages p={p} atlas={atlas} many={pick === 'many'} onClose={() => setPick(null)} onPick={(pages) => (pick === 'many' ? add(pages.map((page) => ({ page }))) : steps((o) => o.map((s, k) => (k === pick ? { ...s, page: pages[0] } : s))))} />}
   </div>;
 }

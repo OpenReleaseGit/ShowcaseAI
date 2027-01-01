@@ -2,31 +2,40 @@
 // where that leads. It is made by trying the controls, kept with the app in the library, used by every film of it, and
 // brought up to date screen by screen when the app changes. How it reads for an AI is at the end of the first part: one
 // line per screen to choose from, and the full detail only of the screens that are asked for.
-import { bones, find, like, pathOf, sameScreen } from './recorder.mjs';
+import { bones, find, front, like, pathOf, sameScreen, sameSpot, spotOf } from './recorder.mjs';
 
-export const EDITION = 2;
+export const EDITION = 3;
 export const blank = () => ({ v: EDITION, at: Date.now(), home: '', next: 1, full: false, left: 0, screens: [], edges: [], dead: [], lessons: [], tried: 0 });
 // An index made by an earlier version keeps what it knows, and is carried on from there.
 export function revive(a) {
   if (!a?.screens?.length || a.v > EDITION) return null; if (a.v === EDITION) return a;
-  const did = new Set([...a.edges.map((e) => `${e.from} ${e.on}`), ...a.dead.map((d) => `${d.at} ${d.on}`)]); for (const s of a.screens) for (const u of s.uses) if (did.has(`${s.id} ${u.on}`)) u.done = 1;
+  const did = new Set([...a.edges.map((e) => `${e.from} ${e.on}`), ...a.dead.map((d) => `${d.at} ${d.on}`)]); for (const s of a.screens) for (const u of s.uses) if (did.has(`${s.id} ${u.on}`)) u.done = 1; else if (!u.gives) { delete u.done; delete u.skip; }
   return { ...blank(), ...a, v: EDITION, full: false, next: Math.max(...a.screens.map((s) => +s.id.slice(1))) + 1 };
 }
 const nameOf = (l) => l.popup?.name || l.items.find((x) => x.role === 'heading' && !x.off)?.name || l.items.find((x) => x.current)?.name || l.title || 'Screen';
+// A screen is called what it says it is. When another one says the same, such as a program that always shows its own name, the
+// tab that is open or the control that led there tells them apart.
+const tabOf = (l) => Object.values(l.spot || spotOf(l)).filter(Boolean)[0] || '', flatly = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const called = (atlas, l, by = '', me, from) => {
+  const own = (l.popup && !l.popup.name && by ? by : nameOf(l)).slice(0, 60), tab = tabOf(l).slice(0, 28), has = (n) => atlas.screens.some((s) => s !== me && flatly(s.name) === flatly(n)), kin = from && from.kind !== 'page' && Object.keys(from.spot || {}).some((k) => k in spotOf(l)) ? from : null; let root = me?.root || own, name = own;
+  // A dialog with tabs is called after the button that opened it, when all it says itself is which tab is open.
+  if (l.popup && tab) { if (!me?.root) root = kin ? kin.root : flatly(own) === flatly(tab) && by ? by : own; name = flatly(root).includes(flatly(tab)) ? root : `${root.slice(0, 30)}: ${tab}`; }
+  else { if (tab && !flatly(own).includes(flatly(tab)) && has(own)) name = `${own.slice(0, 30)}: ${tab}`; if (has(name) && by && by.length < 40 && !flatly(name).includes(flatly(by))) name = `${own.slice(0, 30)}: ${by.slice(0, 28)}`; } return [name.slice(0, 60), root.slice(0, 60)];
+};
 const USE = (x) => x.ref && x.role !== 'file', EVERY = /^(nav|top|foot)$/, plain = (s) => s.replace(/\d+/g, '#');
 export const keyOf = (x) => `${x.role} "${x.name}"`;
 // The screen a look shows, when the index has it.
-export const locate = (atlas, l) => { const b = bones(l); let best = null, top = 0; for (const s of atlas.screens) { const n = like(b, s.bones); if (!sameScreen({ ...l, bones: b }, s) && !(n > 0.88 && b.length > 5 && nameOf(l).slice(0, 60) === s.name && (l.popup?.name || '') === (s.popup?.name || ''))) continue; if (n > top) { top = n; best = s; } } return best; };
+export const locate = (atlas, look) => { const l = front(look), b = bones(l); let best = null, top = 0; for (const s of atlas.screens) { const n = like(b, s.bones); if (!sameScreen({ ...l, bones: b }, s) && !(n > 0.88 && b.length > 5 && nameOf(l).slice(0, 60) === (s.base ?? s.name) && sameSpot(spotOf(l), s.spot) && (l.popup?.name || '') === (s.popup?.name || ''))) continue; if (n > top) { top = n; best = s; } } return best; };
 // What is on a screen, as it is written down. The rows of a long list are written as one.
 function record(l) {
   const n = {}; for (const x of l.items) if (x.g) n[x.g] = (n[x.g] || 0) + 1; const rows = {}, uses = [];
-  for (const x of l.items) { if (!USE(x)) continue; if (x.g && n[x.g] > 4 && x.at !== 'nav') { (rows[x.g] ||= { role: x.role, n: 0, eg: [], on: keyOf(x) }).n++; if (rows[x.g].eg.length < 3 && x.name) rows[x.g].eg.push(x.name.slice(0, 40)); if (rows[x.g].n > 60) continue; } uses.push({ on: keyOf(x), role: x.role, name: x.name, rect: x.rect, ...(x.at ? { at: x.at } : {}), ...(x.options ? { options: x.options } : {}), ...(x.disabled ? { disabled: true } : {}), ...(x.current ? { current: true } : {}), ...(x.submit ? { submit: true } : {}), ...(x.drawn ? { drawn: true } : {}), ...(x.icon ? { icon: true } : {}), ...(x.href ? { href: x.href } : {}), ...(x.off ? { off: true } : {}), ...(x.g && n[x.g] > 4 && x.at !== 'nav' ? { row: x.g } : {}) }); }
-  return { url: l.url, title: l.title, size: l.size, popup: l.popup ? { name: l.popup.name, rect: l.popup.rect } : null, bones: bones(l), shape: [...new Set(l.items.map((x) => x.g).filter((g) => g?.length > 4))].sort(), uses: uses.slice(0, 400), rows: Object.values(rows).filter((r) => r.n > 4), words: l.items.filter((x) => (x.role === 'text' || x.role === 'heading') && !x.off).map((x) => x.name).slice(0, 24) };
+  for (const x of l.items) { if (!USE(x)) continue; const many = x.g && n[x.g] > 4 && x.at !== 'nav' && !x.tab && x.role !== 'tab'; if (many) { (rows[x.g] ||= { role: x.role, n: 0, eg: [], on: keyOf(x) }).n++; if (rows[x.g].eg.length < 3 && x.name) rows[x.g].eg.push(x.name.slice(0, 40)); if (rows[x.g].n > 60) continue; } uses.push({ on: keyOf(x), role: x.role, name: x.name, rect: x.rect, ...(x.at ? { at: x.at } : {}), ...(x.options ? { options: x.options } : {}), ...(x.disabled ? { disabled: true } : {}), ...(x.current ? { current: true } : {}), ...(x.submit ? { submit: true } : {}), ...(x.drawn ? { drawn: true } : {}), ...(x.icon ? { icon: true } : {}), ...(x.href ? { href: x.href } : {}), ...(x.off ? { off: true } : {}), ...(many ? { row: x.g } : {}), ...(x.tab || x.role === 'tab' ? { tab: x.tab || 'tabs' } : {}), ...(x.opens ? { opens: true } : {}) }); }
+  return { url: l.url, title: l.title, size: l.size, base: nameOf(l).slice(0, 60), spot: spotOf(l), popup: l.popup ? { name: l.popup.name, rect: l.popup.rect } : null, bones: bones(l), shape: [...new Set(l.items.map((x) => x.g).filter((g) => g?.length > 4))].sort(), uses: uses.slice(0, 400), rows: Object.values(rows).filter((r) => r.n > 4), words: l.items.filter((x) => (x.role === 'text' || x.role === 'heading') && !x.off).map((x) => x.name).slice(0, 24) };
 }
 // A screen that is known already, as it looks today. True when what can be done on it is no longer the same.
 function renew(atlas, s, l) {
   const now = record(l), gist = (x) => new Set(x.uses.filter((u) => (!u.row || u.href) && !u.icon && u.role !== 'key').map((u) => plain(u.on))), a = gist(s), b = gist(now), other = a.size !== b.size || [...a].some((k) => !b.has(k)), did = new Set(s.uses.filter((u) => u.done).map((u) => u.on)), keys = s.uses.filter((u) => u.role === 'key'), picks = new Map(s.uses.map((u) => [u.on, u])), far = like(now.bones, s.bones);
-  now.uses.push(...keys); for (const u of now.uses) { const o = picks.get(u.on); if (o?.pick) u.pick = 1; if (o?.gives) u.gives = o.gives; } Object.assign(s, now); if (!l.popup) s.name = nameOf(l).slice(0, 60); for (const u of s.uses) if (did.has(u.on)) u.done = 1; if (!other) return false;
+  now.uses.push(...keys); for (const u of now.uses) { const o = picks.get(u.on); if (o?.pick) u.pick = 1; if (o?.gives) u.gives = o.gives; } Object.assign(s, now); if (!l.popup || Object.keys(now.spot).length) [s.name, s.root] = called(atlas, l, s.by, s); for (const u of s.uses) if (did.has(u.on)) u.done = 1; if (!other) return false;
   // What it led to is looked at again where that costs little: a pop-up opens in place, a page is visited by itself.
   const has = new Map(s.uses.map((u) => [u.on, u])), kind = Object.fromEntries(atlas.screens.map((x) => [x.id, x.kind])), again = (on) => { const u = has.get(on); if (u) delete u.done; };
   atlas.edges = atlas.edges.filter((e) => e.from !== s.id || e.how === 'escape' || has.has(e.on)); for (const e of atlas.edges) if (e.from === s.id && e.how !== 'escape' && kind[e.to] !== 'page' && !(has.get(e.on).row && !has.get(e.on).href)) { e.again = 1; again(e.on); }
@@ -37,19 +46,21 @@ const folder = (url) => pathOf(url).replace(/[^/]*$/, '');
 const kin = (atlas, l, shape, most = 3) => { const f = folder(l.url); if (l.popup || shape.length < 4 || f.length < 2) return null; const all = atlas.screens.filter((s) => s.kind === 'page' && folder(s.url) === f && s.shape && like(s.shape, shape) > 0.8); return all.length >= most ? all[0] : null; };
 // Writes a screen down, or finds it. expect: the screen that should be here, which may have changed past recognition.
 // seen: the screens this visit has met so far. A known one that is met for the first time is brought up to date.
-export function chart(atlas, l, from, by = '', { expect, seen, nav = true, kinds = 3 } = {}) {
-  let was = locate(atlas, l); if (!was && expect && !seen?.has(expect.id) && expect.kind === (l.popup?.kind || 'page') && pathOf(expect.url) === pathOf(l.url)) was = expect;
+export function chart(atlas, look, from, by = '', { expect, seen, nav = true, kinds = 3 } = {}) {
+  const l = front(look); let was = locate(atlas, l); if (!was && expect && !seen?.has(expect.id) && expect.kind === (l.popup?.kind || 'page') && pathOf(expect.url) === pathOf(l.url)) was = expect;
   if (was) { const other = !!seen && !seen.has(was.id) && renew(atlas, was, l); seen?.add(was.id); return [was, false, other]; }
   const now = record(l), twin = nav ? null : kin(atlas, l, now.shape, kinds); if (twin) { twin.kin = (twin.kin || 0) + 1; return [twin, false, false]; }
-  const s = { id: `S${atlas.next++}`, name: (l.popup && !l.popup.name && by ? by : nameOf(l)).slice(0, 60), kind: l.popup?.kind || 'page', on: from?.id || '', ...now };
-  atlas.screens.push(s); seen?.add(s.id); return [s, true, false];
+  const s = { id: `S${atlas.next++}`, root: '', by, kind: l.popup?.kind || 'page', on: from?.id || '', ...now };
+  [s.name, s.root] = called(atlas, l, by, s, from); atlas.screens.push(s); seen?.add(s.id); return [s, true, false];
 }
 export const link = (atlas, from, to, on, how = 'click') => { if (from.id !== to.id && !atlas.edges.some((e) => e.from === from.id && e.to === to.id)) atlas.edges.push({ from: from.id, to: to.id, on, how }); };
+// Escape closes a pop-up as a whole, whichever of its tabs is open.
+const escape = (atlas, s, from, u) => { const shut = u && (u.tab || u.role === 'tab') && from.kind !== 'page' && atlas.edges.find((e) => e.from === from.id && e.how === 'escape'), to = shut ? atlas.screens.find((x) => x.id === shut.to) : from; if (to) link(atlas, s, to, 'Escape', 'escape'); };
 // What a video comes across is written down as well: a screen that was not known, and what a control turned out to do. on is
 // the control or the key that was used on the screen "was". It gives the screen that is there now, and whether it is new.
 export function meet(atlas, was, on, now) {
-  const from = was && locate(atlas, was), [s, fresh] = chart(atlas, now, from, /"(.+)"/.exec(on || '')?.[1] || '', { nav: false, kinds: 1 }); if (!from || !on) return [s, fresh]; let u = from.uses.find((x) => x.on === on); if (!u && /^key /.test(on)) from.uses.push(u = { on, role: 'key', name: /"(.+)"/.exec(on)[1], pick: 1 });
-  if (u) u.done = 1; if (from.id !== s.id) { link(atlas, from, s, on); if (s.kind !== 'page') link(atlas, s, from, 'Escape', 'escape'); atlas.dead = atlas.dead.filter((d) => d.at !== from.id || d.on !== on); } return [s, fresh];
+  const from = was && locate(atlas, was); let u = from?.uses.find((x) => x.on === on); const [s, fresh] = chart(atlas, now, from, /"(.+)"/.exec(on || '')?.[1] || '', { nav: !!u?.tab, kinds: 1 }); if (!from || !on) return [s, fresh]; if (!u && /^key /.test(on)) from.uses.push(u = { on, role: 'key', name: /"(.+)"/.exec(on)[1], pick: 1 });
+  if (u) u.done = 1; if (from.id !== s.id) { link(atlas, from, s, on); if (s.kind !== 'page') escape(atlas, s, from, u); atlas.dead = atlas.dead.filter((d) => d.at !== from.id || d.on !== on); } return [s, fresh];
 }
 // What the menus that are on every page lead to, found out once.
 const menus = (atlas) => { const at = Object.fromEntries(atlas.screens.map((s) => [s.id, new Set(s.uses.filter((u) => EVERY.test(u.at)).map((u) => u.on))])), out = new Map(); for (const e of atlas.edges) if (at[e.from]?.has(e.on) && !out.has(e.on)) out.set(e.on, e); return out; };
@@ -58,7 +69,7 @@ export function reach(atlas, from) {
   const seen = new Map([[from, null]]), deep = { [from]: 0 }, line = [from], shared = menus(atlas), by = Object.fromEntries(atlas.screens.map((s) => [s.id, []])); for (const e of atlas.edges) by[e.from]?.push(e);
   for (const s of atlas.screens) if (s.kind === 'page') for (const u of s.uses) { const e = EVERY.test(u.at) && shared.get(u.on); if (e && e.to !== s.id && !by[s.id].some((x) => x.on === u.on)) by[s.id].push({ ...e, from: s.id }); }
   while (line.length) { const at = line.shift(); for (const e of by[at] || []) if (!seen.has(e.to) && by[e.to]) { seen.set(e.to, e); deep[e.to] = deep[at] + 1; line.push(e.to); } }
-  return { seen, deep };
+  return { seen, deep, ways: by };
 }
 // The shortest way from one screen to another, as the edges to take.
 export function route(atlas, from, to) { const { seen } = reach(atlas, from); if (!seen.has(to)) return null; const way = []; for (let x = seen.get(to); x; x = seen.get(x.from)) way.unshift(x); return way; }
@@ -74,13 +85,14 @@ function scribe(atlas) {
   const one = (s, u) => { const t = leads(s, u); return `${SHORT[u.role] || u.role}"${u.name.slice(0, 48)}"${u.options ? `(${u.options.slice(0, 8).join('|')})` : ''}${t ? `>${t}` : dead.has(`${s.id} ${u.on}`) ? '!' : PRESS.test(u.role) && !safe(u, false, s) && !u.disabled ? '~' : ''}${u.gives && !t ? `=>${u.gives}` : ''}${u.disabled ? '-' : ''}`; };
   const head = (s) => `${s.id}${s.id === atlas.home ? '*' : ''} ${s.kind === 'page' ? pathOf(s.url) || 'window' : `${s.kind} on ${s.on || '?'}`} "${s.name}"${s.what ? ` = ${s.what}` : ''}`;
   const detail = (s) => `${head(s)}: ${own(s).map((u) => one(s, u)).join(' ')}${s.rows.length ? ` ${s.rows.map((r) => `#${r.n} ${r.eg.map((x) => `"${x}"`).join(',')}`).join(' ')}` : ''}${s.words.length ? ` | ${s.words.filter((w) => w !== s.name).slice(0, 9).join(' / ').slice(0, 260)}` : ''}`;
-  const brief = (s) => { const out = [...new Set(own(s).map((u) => leads(s, u)).filter((t) => t && t !== s.id))], rest = own(s).filter((u) => !leads(s, u)).length; return `${head(s)}${out.length ? ` >${out.slice(0, 14).join(',')}${out.length > 14 ? '…' : ''}` : ''}${rest ? ` +${rest}` : ''}`; };
+  const brief = (s, rich) => { const out = [...new Set(own(s).map((u) => leads(s, u)).filter((t) => t && t !== s.id))], rest = own(s).filter((u) => !leads(s, u)).length; return `${head(s)}${out.length ? ` >${out.slice(0, 14).join(',')}${out.length > 14 ? '…' : ''}` : ''}${rest ? ` +${rest}${rich ? `(${own(s).filter((u) => !leads(s, u) && u.name).slice(0, 14).map((u) => u.name.slice(0, 26)).join(', ')})` : ''}` : ''}`; };
   const every = () => { if (!all.size) return []; const s = atlas.screens.find((x) => x.kind === 'page' && [...all].every((k) => x.uses.some((u) => u.on === k))) || atlas.screens[0]; return [`EVERY PAGE: ${s.uses.filter((u) => all.has(u.on)).map((u) => { const e = atlas.edges.find((x) => x.on === u.on); return one(s, u).replace(/(>S\d+)?$/, e ? `>${e.to}` : ''); }).join(' ')}`]; };
   const learned = atlas.lessons.length ? [`LEARNED: ${atlas.lessons.slice(-14).join('; ')}`] : []; return { detail, brief, every, learned };
 }
 const fit = (lines, room) => { let out = '', n = 0; for (const l of lines) { if (out.length + l.length > room) return `${out}(${lines.length - n} more left out)`; out += `${l}\n`; n++; } return out.trim(); };
 // Every screen in one line: what it is, what it is for, where it leads and how many other controls it has.
-export const index = (atlas, room = 40000) => { const w = scribe(atlas); return fit([KEY, ...w.every(), ...atlas.screens.map(w.brief)], room); };
+// rich: with their names as well, as long as all of it fits.
+export const index = (atlas, room = 40000, rich = false) => { const w = scribe(atlas), all = (r) => [KEY, ...w.every(), ...atlas.screens.map((s) => w.brief(s, r))], full = rich && all(true); return fit(full && full.join('\n').length < room ? full : all(false), room); };
 export const details = (atlas, ids, room = 13000) => { const w = scribe(atlas), set = new Set(ids); return fit(atlas.screens.filter((s) => set.has(s.id)).map(w.detail), room); };
 // All of it, when the app is small enough.
 export function write(atlas, room = Infinity) { if (!atlas?.screens.length) return ''; const w = scribe(atlas), out = [KEY, ...w.every(), ...atlas.screens.map(w.detail), ...w.learned].join('\n'); return out.length <= room ? out : ''; }
@@ -100,9 +112,15 @@ export const count = (atlas) => ({ at: atlas.at, screens: atlas.screens.length, 
 export function sitemap(atlas, { name = 'The app', what = '', know, notes = [] } = {}) {
   if (!atlas?.screens.length) return ''; const by = Object.fromEntries(atlas.screens.map((s) => [s.id, s])), home = by[atlas.home] || atlas.screens[0], { seen } = reach(atlas, home.id), under = {}, all = common(atlas), out = [`# ${name}`, ...(what ? ['', what] : []), '', '## Pages and how to get there'];
   for (const s of atlas.screens) if (s.id !== home.id) (under[seen.get(s.id)?.from || '?'] ||= []).push([s, seen.get(s.id)]); const met = new Set(), quoted = (on) => /"(.+)"/.exec(on)?.[1] || on;
+  const sets = new Set(), to = {}, chosen = new Set(atlas.screens.flatMap((s) => s.uses.filter((u) => u.tab && u.current).map((u) => `${u.tab} ${u.on}`))); for (const e of atlas.edges) to[`${e.from} ${e.on}`] = e.to;
   const row = (s, e, deep) => {
-    if (met.has(s.id)) return; met.add(s.id); const pad = '  '.repeat(deep), own = s.uses.filter((u) => u.name && !all.has(u.on) && !/^icon at/.test(u.name) && !u.row && u.role !== 'key'), names = (list) => [...new Set(list.map((u) => u.name.slice(0, 40)))], press = names(own.filter((u) => PRESS.test(u.role))), fill = names(own.filter((u) => !PRESS.test(u.role))), keys = s.uses.filter((u) => u.role === 'key').map((u) => u.name), more = (x, n) => `${x.slice(0, n).join(', ')}${x.length > n ? ` and ${x.length - n} more` : ''}`;
-    out.push(`${pad}- **${s.name}**${s.kind === 'page' ? '' : ` (${s.kind})`}${s.what ? `: ${s.what}` : ''}${e ? `. Opened with "${quoted(e.on)}"` : ''}`); if (press.length) out.push(`${pad}  Buttons: ${more(press, 14)}`); if (fill.length) out.push(`${pad}  To fill in: ${more(fill, 10)}`); if (keys.length) out.push(`${pad}  Keys: ${more(keys, 8)}`); if (s.rows.length) out.push(`${pad}  Lists: ${s.rows.map((r) => `${r.n} such as ${r.eg.slice(0, 2).join(', ')}`).join('; ')}`);
+    if (met.has(s.id)) return; met.add(s.id); const pad = '  '.repeat(deep), tabs = (u) => u.role === 'tab' || (!!u.tab && chosen.has(`${u.tab} ${u.on}`)), own = s.uses.filter((u) => u.name && !all.has(u.on) && !/^icon at/.test(u.name) && !u.row && u.role !== 'key'), keys = s.uses.filter((u) => u.role === 'key').map((u) => u.name), bare = s.uses.filter((u) => PRESS.test(u.role) && (!u.name || /^icon at/.test(u.name))).length;
+    // Every button, with the screen it leads to where its name does not say that already.
+    const names = (list) => [...new Set(list.map((u) => { const t = by[to[`${s.id} ${u.on}`]], n = u.name.slice(0, 60); return t && t.id !== s.id && !flatly(t.name).includes(flatly(n)) ? `${n} (opens ${t.name})` : n; }))], put = (label, list) => { if (list.length) out.push(`${pad}  ${label}: ${list.join(', ')}`); }, strip = Object.entries(Object.groupBy(own.filter(tabs), (u) => u.tab || 'tabs')), press = own.filter((u) => PRESS.test(u.role) && !tabs(u)), mine = (re) => names(press.filter((u) => re.test(u.role)));
+    const tab = e && s.uses.find((u) => u.on === e.on && u.current && tabs(u)); out.push(`${pad}- **${s.name}**${s.kind === 'page' ? '' : ` (${s.kind})`}${s.what ? `: ${s.what}` : ''}${e ? `. ${tab ? `Tab "${quoted(e.on)}"` : `Opened with "${quoted(e.on)}"`}` : ''}`);
+    for (const [k, list] of strip) { const id = `${s.kind === 'page' ? s.url : 'pop'} ${k}`; if (!sets.has(id)) { sets.add(id); put('Tabs', [...new Set(list.map((u) => u.name))]); } }
+    put('Menu entries', mine(/^menuitem/)); put('Buttons', mine(/^(button|option|treeitem|gridcell)$/)); put('Links', mine(/^link$/)); if (bare) out.push(`${pad}  ${bare} ${bare === 1 ? 'button' : 'buttons'} without a name`); put('Switches', names(own.filter((u) => /^(checkbox|switch|radio)$/.test(u.role)))); put('To fill in', names(own.filter((u) => !PRESS.test(u.role) && !/^(checkbox|switch|radio)$/.test(u.role)))); put('Keys', keys);
+    put('Lists', s.rows.map((r) => `${r.n} such as ${r.eg.slice(0, 3).join(', ')}`));
     for (const [x, k] of under[s.id] || []) row(x, k, deep + 1);
   };
   row(home, null, 0); if (under['?']) { out.push('', '## Reached another way'); for (const [s] of under['?']) row(s, null, 0); }
@@ -126,10 +144,14 @@ const PRESS = /^(button|link|tab|menuitem\w*|option|treeitem|gridcell|key)$/, EN
 // An address on a button opens a browser, and that is not the app.
 const ADDRESS = /^(https?:|www\.)|\bhttps?:\/\//i;
 const FIRM = /\b(save|submit|confirm|apply|accept|agree|post)\b/i;
-export const safe = (u, live, s) => (ADDRESS.test(u.name) && !u.href ? false : u.pick && !live ? !FIRM.test(u.name) && !u.disabled && !!u.name && !NEVER.test(u.name) && !ENDS.test(u.on) && PRESS.test(u.role) : tame(u, live, s));
-const tame = (u, live, s) => !(s && s.kind !== 'page' && FINAL.test(u.name)) && !(FINAL.test(u.name) && !OPENS.test(u.name)) && !u.disabled && !!u.name && !NEVER.test(u.name) && !ENDS.test(u.on) && PRESS.test(u.role) && !(live && u.submit);
-const BACK = /^(cancel|close|back|dismiss|×|x)$/i;
-const worth = (u, s) => (u.pick ? 12 : 0) + (u.at === 'nav' ? 9 : u.role === 'tab' ? 8 : u.role === 'menuitem' ? 7 : 4) + (OPENS.test(u.name) ? 3 : 0) + (u.at === 'top' ? 1 : 0) - (u.at === 'foot' ? 4 : 0) - (s.kind !== 'page' ? 2 : 0) - (BACK.test(u.name) ? 6 : 0) - (u.off ? 1 : 0) - (u.name.length > 50 ? 2 : 0);
+// Changing to another tab changes nothing in the app, whatever the tab is called: "Import" and "Billing" are only pages there.
+const LAST = /\b(log ?out|sign ?out|log ?off|quit|exit|pay|buy|shut ?down|restart)\b/i, page = (u) => u.role === 'tab' && !u.disabled && !!u.name && !LAST.test(u.name) && !RUIN.test(u.name);
+// What an entry of a menu does at once, without opening anything. It is written down, and a quick look leaves it alone.
+const ACTS = /\b(duplicate|clone|copy|paste|cut|pause|resume|stop|start|run|mark|pin|unpin|star|mute|lock|hide|share|assign|refresh|reload|sync|enable|disable|turn|toggle|sort|group|select all|zoom)\b/i;
+export const safe = (u, live, s) => (page(u) ? true : ADDRESS.test(u.name) && !u.href ? false : u.pick && !live ? !FIRM.test(u.name) && !u.disabled && !!u.name && !NEVER.test(u.name) && !ENDS.test(u.on) && PRESS.test(u.role) : tame(u, live, s));
+const tame = (u, live, s) => !(s && !/^(page|menu)$/.test(s.kind) && FINAL.test(u.name)) && !(FINAL.test(u.name) && !OPENS.test(u.name)) && !u.disabled && !!u.name && !NEVER.test(u.name) && !ENDS.test(u.on) && PRESS.test(u.role) && !(live && u.submit);
+const BACK = /^(cancel|close|back|dismiss|×|x|✕)( icon)?$/i;
+const worth = (u, s) => (u.pick ? 12 : 0) + (u.at === 'nav' ? 9 : u.tab || u.role === 'tab' || u.at === 'side' ? 8 : u.role === 'menuitem' ? 7 : 4) + (u.opens ? 4 : OPENS.test(u.name) ? 3 : 0) + (u.at === 'top' ? 1 : 0) - (u.at === 'foot' ? 4 : 0) - (s.kind !== 'page' ? 2 : 0) - (BACK.test(u.name) ? 6 : 0) - (u.off ? 1 : 0) - (u.name.length > 50 ? 2 : 0);
 
 // quick: the first look at an app, over in a few minutes. It opens the main pages through the menus, tabs and links, one of
 // each kind, writes down what is on them, and leaves the rest to the videos, which write down what they come across.
@@ -137,13 +159,24 @@ const worth = (u, s) => (u.pick ? 12 : 0) + (u.at === 'nav' ? 9 : u.role === 'ta
 // twice, and a way back is always looked up instead of guessed. It ends when nothing is left to try, not after a count:
 // the limits are only there for apps without an end, and what was not reached by then is said. With check, the screens
 // that are known already are visited first, and only what is new or different on them is tried.
-export async function explore(cam, { atlas = blank(), live = false, check = false, quick = false, screens = quick ? 60 : 600, tries = quick ? 50 : 6000, limit = quick ? 3 * 60e3 : live ? 12 * 60e3 : 45 * 60e3, enough = () => false, onFind = () => {}, onTry = () => {}, onSave = () => {}, onCheck = () => {}, scout, reopen, asks = quick ? 6 : 30, signal } = {}) {
+export async function explore(cam, { atlas = blank(), live = false, check = false, quick = false, screens = quick ? 90 : 600, tries = quick ? 140 : 6000, limit = quick ? 5 * 60e3 : live ? 12 * 60e3 : 45 * 60e3, enough = () => false, onFind = () => {}, onTry = () => {}, onSave = () => {}, onCheck = () => {}, scout, reopen, asks = quick ? 6 : 30, signal } = {}) {
   let asked = 0, fell = 0; const most = atlas.screens.length + screens, kinds = quick ? 1 : 3; const end = Date.now() + limit, was = cam.quick, off = new Set(), seen = check ? new Set() : null, miss = new Set(), log = { added: [], changed: [], gone: [], tried: 0, away: false }, score = new WeakMap(), led = new Map(); cam.quick = cam.deep = true; atlas.full = false; let n = 0, lost = 0, at, l;
-  const read = async (from, x = {}) => { const now = await cam.look(true), [s, fresh, other] = chart(atlas, now, from, from && cam.lastStep?.name, { seen, kinds, ...x }); miss.delete(s.id); if (fresh) { log.added.push(s.id); await onFind(s, now); onSave(atlas); } else if (other) { log.changed.push(s.id); await onFind(s, now, true); } return [s, now]; };
+  // Nothing is read, and no picture is taken, before the screen has finished. One that was still loading after a long wait
+  // is written down as it is, and its picture is taken again when it is met again.
+  const read = async (from, x = {}) => {
+    const hazy = await cam.ready?.(), now = await cam.look(true), [s, fresh, other] = chart(atlas, now, from, from && cam.lastStep?.name, { seen, kinds, ...x }); miss.delete(s.id); for (const u of s.uses) if (u.tab && u.current && !led.has(keyFor(s, u))) led.set(keyFor(s, u), [s.id]);
+    const clear = s.hazy && !hazy && !fresh; if (fresh || other || clear) { if (clear && !other) renew(atlas, s, now); if (hazy) s.hazy = 1; else delete s.hazy; const jpg = await cam.shot?.(now.popup); if (fresh) log.added.push(s.id); else if (other) log.changed.push(s.id); await onFind(s, now, !fresh, jpg, clear && !other); if (fresh) onSave(atlas); } return [s, now];
+  };
+  // The tabs of one row are known by the row they stand in: each of them leads to the same place from every other.
+  const keyFor = (s, u) => (u.tab ? `tab ${u.tab} ${s.kind === 'page' ? folder(s.url) : 'pop'} ${u.on}` : `${EVERY.test(u.at) ? u.at : ''} ${u.on}`);
   const over = () => n >= tries || atlas.screens.length >= most || Date.now() > end || enough();
   // In a quick look only what leads somewhere: menus, tabs, links and what says that it opens something. Any other button is
-  // tried on the first screen alone, where a program keeps its main parts.
-  const starts = (u, s) => u.pick || (/^(page|menu)$/.test(s.kind) && (u.at === 'nav' || /^(tab|link|menuitem\w*|treeitem)$/.test(u.role) || (u.role === 'button' && (s.id === atlas.home || OPENS.test(u.name)))));
+  // tried on the first screen alone, where a program keeps its main parts. Tabs, side lists and what opens a menu are
+  // followed wherever they are, in dialogs and settings too. What a menu entry would do at once is only written down.
+  const starts = (u, s) => {
+    if (u.pick) return true; if (/^menuitem(checkbox|radio)$/.test(u.role) || (s.kind === 'menu' && ACTS.test(u.name))) return false; if (u.opens || u.tab || /^(tab|menuitem)$/.test(u.role) || u.at === 'side') return true;
+    return /^(page|menu)$/.test(s.kind) && (u.at === 'nav' || /^(link|treeitem)$/.test(u.role) || (u.role === 'button' && (s.id === atlas.home || s.kind === 'menu' || OPENS.test(u.name))));
+  };
   // Said once per control: whether it may be tried, and how much it is worth.
   const rate = (s, u) => { let r = score.get(u); if (r === undefined) { r = !(u.drawn && !u.pick) && safe(u, live, s) && !(s.kind !== 'page' && BACK.test(u.name)) && !(u.href && !cam.stays(u.href)) && (!quick || starts(u, s)) ? worth(u, s) : null; score.set(u, r); } return r; };
   const crowd = () => new Set(atlas.screens.filter((s) => s.kin > (quick ? 0 : 1)).map((s) => folder(s.url))), inside = (u, full) => { if (!full.size || !u.href || u.at === 'nav') return false; try { const h = new URL(u.href); return full.has(folder(h.pathname + h.search + h.hash)); } catch { return false; } };
@@ -153,19 +186,21 @@ export async function explore(cam, { atlas = blank(), live = false, check = fals
   const alike = (a, b) => a === b || (!!a && !!b && a.kind === b.kind && (a.shape?.length > 3 && b.shape?.length > 3 ? like(a.shape, b.shape) > 0.8 : like(a.bones, b.bones) > 0.4 || a.uses.map((u) => u.role).join() === b.uses.map((u) => u.role).join()));
   const same = (s, u) => { if (!u.row || u.href) return false; const all = s.uses.filter((x) => x.row === u.row), did = all.filter((x) => x.done && !x.skip); if (did.length < (quick ? 1 : 2)) return false; const side = u.rect && all.length <= 14 && u.rect[0] + u.rect[2] < (s.size?.[0] || 1440) * 0.3, to = did.slice(0, 3).map((x) => { const e = atlas.edges.find((k) => k.from === s.id && k.on === x.on); return e ? atlas.screens.find((k) => k.id === e.to) : null; }); return side && to.some((x) => x?.kind === 'page') ? false : to.slice(1).every((x) => alike(to[0], x)); };
   // The same control on every page leads to the same place. In a menu one try is enough to know, elsewhere two that agree.
-  const note = (s, u, to) => { const k = `${EVERY.test(u.at) ? u.at : ''} ${u.on}`; led.set(k, [...(led.get(k) || []), to]); }, twin = (u) => { const r = led.get(`${EVERY.test(u.at) ? u.at : ''} ${u.on}`); return !r ? undefined : EVERY.test(u.at) || (r.length > 1 && r.every((x) => x === r[0])) ? r[0] : undefined; };
+  const note = (s, u, to) => { const k = keyFor(s, u); if (u.tab && !to) return; led.set(k, [...(led.get(k) || []), to]); }, twin = (s, u) => { const r = led.get(keyFor(s, u)); return !r ? undefined : u.tab || EVERY.test(u.at) || (r.length > 1 && r.every((x) => x === r[0])) ? r[0] : undefined; };
   // In a quick look a control that was used elsewhere is not used again, nor a third one that only differs in the name of its page.
-  const cast = (s, u) => u.on.split(s.name).join('#'), casts = new Map(), again = (s, u) => quick && !EVERY.test(u.at) && !u.pick && (led.has(` ${u.on}`) || (casts.get(cast(s, u)) || 0) > 1);
+  const cast = (s, u) => u.on.split(s.name).join('#'), casts = new Map(), again = (s, u) => quick && !EVERY.test(u.at) && !u.pick && !u.tab && (!u.opens || s.kind !== 'page' || (casts.get(cast(s, u)) || 0) > 2) && (led.has(` ${u.on}`) || (casts.get(cast(s, u)) || 0) > 1);
   for (const s of atlas.screens) for (const u of s.uses) if (u.done) { const e = atlas.edges.find((x) => x.from === s.id && x.on === u.on); if (e || atlas.dead.some((d) => d.at === s.id && d.on === u.on)) note(s, u, e?.to || ''); }
   try {
     [at, l] = await read(); if (!atlas.screens.some((s) => s.id === atlas.home)) atlas.home = at.id; const base = l.url, first = at;
-    const press = async (on, how) => { const key = /^key "(.+)"$/.exec(on)?.[1]; if (key) { const r = await cam.step({ do: 'press', key, keep: false }); return !r.error; } if (how === 'escape') { const r = await cam.step({ do: 'press', key: 'Escape', keep: false }); return !r.error; } const x = find(l.items, on); if (!x?.ref || NEVER.test(x.name)) return false; const r = await cam.step({ do: 'click', ref: x.ref, name: x.name, role: x.role }); return !r.error; };
+    const press = async (on, how) => { const key = /^key "(.+)"$/.exec(on)?.[1]; if (key) { const r = await cam.step({ do: 'press', key, keep: false }); return !r.error; } if (how === 'escape') { const r = await cam.step({ do: 'press', key: 'Escape', keep: false }); return !r.error; } const x = find(l.items, on); if (!x?.ref || (NEVER.test(x.name) && !page(x))) return false; const r = await cam.step({ do: 'click', ref: x.ref, name: x.name, role: x.role }); return !r.error; };
     const home = async () => { if (cam.native) await cam.go(); else await cam.go(base || '/'); [at, l] = await read(); };
-    const addressed = (s) => !cam.native && s.kind === 'page' && s.url && !/#$/.test(s.url);
+    const addressed = (s) => !cam.native && s.kind === 'page' && s.url && !/#$/.test(s.url) && !atlas.screens.some((x) => x !== s && x.kind === 'page' && x.url === s.url && +x.id.slice(1) < +s.id.slice(1));
     // Opens a page by its address. What stands there instead, such as a page that says it is gone, is not written down.
     const visit = async (s) => { await cam.go(s.url); const now = await cam.look(true), here = locate(atlas, now); if (!here && (like(bones(now), s.bones) < 0.25 || seen?.has(s.id) || !seen)) { await home(); return false; } [at, l] = await read(null, { expect: s }); return at.id === s.id; };
     const travel = async (to, direct) => {
       if (at.id === to) return true; const goal = atlas.screens.find((s) => s.id === to), by = (id) => atlas.screens.find((s) => s.id === id); if (direct && addressed(goal) && (await visit(goal))) return true;
+      // From one tab of a dialog to the next there is no need to close it first.
+      const near = at.kind !== 'page' && goal.kind !== 'page' && route(atlas, at.id, to); if (near && near.length <= 2 && near.every((e) => e.how !== 'escape')) { for (const e of near) { if (!(await press(e.on, e.how))) break; [at, l] = await read(at, { expect: by(e.to), nav: true }); if (at.id !== e.to) break; } if (at.id === to) return true; }
       if (at.kind !== 'page') { await press('', 'escape'); [at, l] = await read(); if (at.id === to) return true; if (at.kind !== 'page') { const x = l.items.find((i) => i.ref && /^(cancel|close|dismiss|no|not now|×|x|ok)$/i.test(i.name)); if (x) await press(keyOf(x)); [at, l] = await read(); if (at.kind !== 'page') await home(); if (at.id === to) return true; } }
       let way = route(atlas, at.id, to); if ((!way || way.length > 3) && !direct && addressed(goal)) { if (await visit(goal)) return true; way = route(atlas, at.id, to); }
       if (!way) { await home(); way = route(atlas, at.id, to); } if (!way) return at.id === to;
@@ -185,9 +220,9 @@ export async function explore(cam, { atlas = blank(), live = false, check = fals
           if (u.done || !u.href || rate(s, u) == null || away.test(u.href) || inside(u, full)) continue; let h; try { h = new URL(u.href, cam.home); } catch { continue; } if (h.hash && !/^#[!/]/.test(h.hash)) h.hash = ''; const url = h.pathname + h.search + h.hash; if (met.has(url) || met.has(h.href)) continue;
           const f = folder(url); if (u.at !== 'nav' && f.length > 1 && (per[f] = (per[f] || 0) + 1) > 2) continue; met.add(url); next.push({ href: h.href, s, u }); }
         const part = next.slice(0, Math.max(0, Math.min(40, most - atlas.screens.length))); let i = 0; from = [];
-        if (!(await cam.peek(part, async ({ s, u }, now, jpg) => {
+        if (!(await cam.peek(part, async ({ s, u }, now, jpg, hazy) => {
           u.done = 1; n++; onTry(s, u, ++i, part.length - i); if (!now) { atlas.dead.push({ at: s.id, on: u.on }); return; } if (enough() || atlas.screens.length >= most) return;
-          const [t, fresh] = chart(atlas, now, s, u.name, { kinds, nav: u.at === 'nav' }); if (t.id !== s.id) { link(atlas, s, t, u.on); note(s, u, t.id); } if (fresh) { log.added.push(t.id); from.push(t); await onFind(t, now, false, jpg); } }))) break; onSave(atlas);
+          const [t, fresh] = chart(atlas, now, s, u.name, { kinds, nav: u.at === 'nav' }); if (t.id !== s.id) { link(atlas, s, t, u.on); note(s, u, t.id); } if (fresh) { if (hazy) t.hazy = 1; log.added.push(t.id); from.push(t); await onFind(t, now, false, jpg); } }))) break; onSave(atlas);
       }
       n = 0; [at, l] = await read();
     }
@@ -202,8 +237,8 @@ export async function explore(cam, { atlas = blank(), live = false, check = fals
     while (!over() && lost < 12) {
       signal?.throwIfAborted(); let best = null, top = -99, todo = 0; const { deep } = reach(atlas, at.id), full = crowd(), depth = quick ? reach(atlas, atlas.home).deep : null;
       for (const s of atlas.screens) {
-        if (off.has(s.id) || miss.has(s.id) || (quick && (depth[s.id] ?? 1) > 2)) continue; const far = s.id === at.id ? 0 : (deep[s.id] ?? 4) * 1.4 + 1;
-        for (const u of left(s, full)) { if (same(s, u)) { u.done = u.skip = 1; continue; } if (again(s, u)) continue; const to = twin(u); if (to !== undefined && !atlas.edges.some((e) => e.again && e.from === s.id && e.on === u.on)) { u.done = 1; if (!EVERY.test(u.at)) { const t = to && atlas.screens.find((x) => x.id === to); if (t) link(atlas, s, t, u.on); else if (!to) atlas.dead.push({ at: s.id, on: u.on }); } continue; } todo++; const v = rate(s, u) - far; if (v > top) { top = v; best = [s, u]; } }
+        if (off.has(s.id) || miss.has(s.id) || (quick && (depth[s.id] ?? 1) > 3)) continue; const far = s.id === at.id ? 0 : (deep[s.id] ?? 4) * 1.4 + 1;
+        for (const u of left(s, full)) { if (same(s, u)) { u.done = u.skip = 1; continue; } if (again(s, u)) continue; const to = twin(s, u); if (to !== undefined && !atlas.edges.some((e) => e.again && e.from === s.id && e.on === u.on)) { u.done = 1; if (!EVERY.test(u.at)) { const t = to && atlas.screens.find((x) => x.id === to); if (t) link(atlas, s, t, u.on); else if (!to) atlas.dead.push({ at: s.id, on: u.on }); } continue; } todo++; const v = rate(s, u) - far; if (v > top) { top = v; best = [s, u]; } }
       }
       atlas.left = todo;
       // Nothing is left that is plainly a control. Before that counts as the end, the AI is asked: it often knows the
@@ -213,9 +248,11 @@ export async function explore(cam, { atlas = blank(), live = false, check = fals
       u.done = 1; n++; casts.set(cast(s, u), (casts.get(cast(s, u)) || 0) + 1); onTry(s, u, n, todo); const from = at, old = atlas.edges.find((e) => e.again && e.from === s.id && e.on === u.on), expect = old && atlas.screens.find((x) => x.id === old.to); if (old) atlas.edges.splice(atlas.edges.indexOf(old), 1);
       if (!(await press(u.on))) { atlas.dead.push({ at: s.id, on: u.on }); note(s, u, ''); [at, l] = await read(from); continue; }
       if (await cam.ended?.()) { lesson(atlas, `${u.on} on ${s.id} closes the program: never use it`); atlas.dead.push({ at: s.id, on: u.on }); if (!reopen || ++fell > 3) throw new Error(`The program closed when ${u.on} was used.`); cam = await reopen(); cam.quick = cam.deep = true; [at, l] = await read(); continue; }
-      const step = cam.lastStep; [at, l] = await read(from, { expect, nav: EVERY.test(u.at) }); if (at.id !== from.id) { link(atlas, from, at, u.on); note(s, u, at.id); if (at.kind !== 'page') link(atlas, at, from, 'Escape', 'escape'); } else if (step?.shown.length) u.gives = step.shown.filter((w) => !/^icon at/.test(w)).slice(0, 5).map((w) => `"${w.slice(0, 24)}"`).join(','); else if (step?.drawn || step?.gone > 2) u.gives = 'a picture'; else if (!step || !step.result) { atlas.dead.push({ at: s.id, on: u.on }); note(s, u, ''); }
+      const step = cam.lastStep; [at, l] = await read(from, { expect, nav: EVERY.test(u.at) || !!u.tab }); if (at.id !== from.id) { link(atlas, from, at, u.on); note(s, u, at.id); if (at.kind !== 'page') escape(atlas, at, from, u); } else if (step?.shown.length) u.gives = step.shown.filter((w) => !/^icon at/.test(w)).slice(0, 5).map((w) => `"${w.slice(0, 24)}"`).join(','); else if (step?.drawn || step?.gone > 2) u.gives = 'a picture'; else if (!step || !step.result) { atlas.dead.push({ at: s.id, on: u.on }); note(s, u, ''); }
       if (n % 12 === 0) onSave(atlas);
     }
+    // What was still loading when it was met has had time since. It gets a proper look and a new picture.
+    for (const s of atlas.screens.filter((x) => x.hazy && !off.has(x.id) && !miss.has(x.id)).slice(0, 6)) { signal?.throwIfAborted(); if (Date.now() > end + 40e3) break; if (at.id === s.id) [at, l] = await read(); else await travel(s.id); }
     if (check && done && !log.away) {
       const kept = new Set(atlas.screens.filter((s) => s.kind === 'page' && !miss.has(s.id)).map((s) => s.id)); for (let more = true; more;) { more = false; for (const s of atlas.screens) if (s.kind !== 'page' && !kept.has(s.id) && (seen.has(s.id) || atlas.edges.some((e) => e.to === s.id && kept.has(e.from) && (quick || !e.again)))) { kept.add(s.id); more = true; } }
       log.gone = atlas.screens.filter((s) => !kept.has(s.id)).map((s) => ({ id: s.id, name: s.name })); atlas.screens = atlas.screens.filter((s) => kept.has(s.id)); atlas.edges = atlas.edges.filter((e) => kept.has(e.from) && kept.has(e.to)); atlas.dead = atlas.dead.filter((d) => kept.has(d.at));

@@ -20,14 +20,19 @@ export const wordsOf = (l) => l.items.filter((x) => x.role !== 'canvas' && x.rol
 export const bones = (l) => { const n = {}; for (const x of l.items) if (x.g && !x.off) n[x.g] = (n[x.g] || 0) + 1; return [...new Set(l.items.filter((x) => x.role !== 'text' && x.role !== 'image' && !x.icon && !x.off && (!x.g || n[x.g] < 5)).map((x) => `${x.role[0]}${x.role === 'textbox' || x.role === 'select' ? x.g || x.key || x.name : x.name.replace(/\d+/g, '#').slice(0, 32)}`))].sort(); };
 export const like = (a, b) => { if (!a.length && !b.length) return 1; const s = new Set(b); let n = 0; for (const x of a) if (s.has(x)) n++; return n / (a.length + b.length - n || 1); };
 export const pathOf = (url) => String(url || '').replace(/[?].*$/, '').replace(/\/[0-9a-f-]{8,}|\/\d+/gi, '/#');
-export const sameScreen = (a, b) => !!a.popup === !!b.popup && (a.popup?.name || '') === (b.popup?.name || '') && pathOf(a.url) === pathOf(b.url) && like(a.bones || bones(a), b.bones || bones(b)) > 0.72;
+// Which tab is chosen, for every row of tabs on a screen. The same dialog with another tab open is another screen.
+export const spotOf = (l) => { const out = {}, plain = l.items.filter((x) => x.role === 'tab' && !x.tab && !x.off); for (const x of l.items) if (x.tab && x.current) out[x.tab] = x.name; if (plain.length > 1 && plain.filter((x) => x.current).length === 1) out.tabs = plain.find((x) => x.current).name; return out; };
+export const sameSpot = (a, b) => !a || !b || Object.keys(a).every((k) => !(k in b) || a[k].replace(/\d+/g, '#') === b[k].replace(/\d+/g, '#'));
+// A menu that is open lies over a page that can still be read behind it. The menu is only what stands in it.
+export const front = (l) => { if (l.popup?.kind !== 'menu' || !l.popup.rect || !l.items) return l; const [x, y, w, h] = l.popup.rect, items = l.items.filter(({ rect: r }) => r && r[0] + r[2] / 2 > x - 4 && r[0] + r[2] / 2 < x + w + 4 && r[1] + r[3] / 2 > y - 4 && r[1] + r[3] / 2 < y + h + 4); return items.length ? { ...l, items } : l; };
+export const sameScreen = (c, b, a = front(c)) => sameSpot(a.spot || (a.items && spotOf(a)), b.spot || (b.items && spotOf(b))) && !!a.popup === !!b.popup && (a.popup?.name || '') === (b.popup?.name || '') && pathOf(a.url) === pathOf(b.url) && like(a.bones || bones(a), b.bones || bones(b)) > 0.72;
 // One word for a moment of the app, for noticing that nothing changed or that the same place came back.
 export const print = (l) => { const s = [l.url, l.title, l.popup?.name, ...l.items.filter((x) => !x.off).map((x) => `${x.role}${x.name}${x.value || ''}${x.on ? 1 : ''}${x.current ? 1 : ''}`)].join('|'); let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
 
 // Finds what a plan calls 'button "New task"' among what is on the screen now. The name decides, the kind breaks ties.
 const flat = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const KIN = [/^(button|link|menuitem|tab|option|treeitem|draggable|gridcell)/, /^(textbox|searchbox|combobox|spinbutton)/, /^(select|combobox)/, /^(checkbox|switch|radio)/];
-export function find(items, on) {
+export function find(items, on, least = 0.5) {
   const m = /^(?:(\w+)\s+)?["“]?(.*?)["”]?$/.exec(String(on || '').trim()), kinds = 'button link tab menuitem option checkbox radio switch textbox combobox slider treeitem searchbox spinbutton gridcell select draggable file text heading image canvas', role = m?.[1] && kinds.split(' ').includes(m[1]) ? m[1] : '', want = flat(role ? m[2] : on); if (!want && !role) return null;
   let best = null, top = 0; const set = new Set(want.split(' '));
   for (const x of items) {
@@ -35,7 +40,7 @@ export function find(items, on) {
     if (name === want) s = 1; else if (want && name && (name.startsWith(`${want} `) || want.startsWith(`${name} `))) s = 0.86; else if (want.length > 2 && name.includes(want)) s = 0.76; else if (want) { const has = name.split(' ').filter((w) => set.has(w)).length; s = (has / Math.max(set.size, name.split(' ').length)) * 0.72; }
     s *= kin * (x.disabled ? 0.7 : 1) * (x.off ? 0.97 : 1); if (s > top) { top = s; best = x; }
   }
-  return top >= 0.5 ? best : null;
+  return top >= least ? best : null;
 }
 
 export class Recorder {
