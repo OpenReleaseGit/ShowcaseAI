@@ -2,6 +2,7 @@
 // interface, a scene that can't be filmed. The studio finds another way, and never makes a film of nothing.
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -25,6 +26,11 @@ test('a Python app without Python packages', { timeout: 280e3 }, async () => {
     let a = await s.call('/api/apps', 'POST', { source: copy('./broken/py'), index: true }); a = await s.until(a.id); assert.equal(a.app.run.install, 'python -m pip install -r requirements.txt'); await s.call(`/api/projects/${a.id}/go`, 'POST', {}); a = await s.until(a.id);
     assert.equal(a.state, 'done', `${a.error?.text} ${a.error?.tail}`); assert.ok(has(a, /Installing what is missing: python-slugify/));
   } finally { await s.close(); }
+});
+// A connection that is opened ahead of time and never speaks blocks a server that talks to one caller at a time.
+test('the hidden browser never opens a connection it does not use', { timeout: 60e3 }, async () => {
+  const mute = new Set(), web = createServer((c) => { mute.add(c); c.on('error', () => {}); c.once('data', () => { mute.delete(c); const page = '<title>One</title><h1>One</h1><button>Again</button>'; c.end(`HTTP/1.0 200 OK\r\ncontent-type: text/html\r\ncontent-length: ${page.length}\r\n\r\n${page}`); }); }); await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  const { Camera } = await import('../server/camera.mjs'), cam = await Camera.open(`http://127.0.0.1:${web.address().port}/`); try { for (let i = 0; i < 2; i++) { await cam.go('/'); await new Promise((r) => setTimeout(r, 700)); assert.equal(mute.size, 0); } } finally { await cam.close(); web.close(); }
 });
 test('an app that needs the AI to start hears what was tried, and says so when nothing helps', { timeout: 280e3 }, async () => {
   const d = copy('./broken/web'); writeFileSync(join(d, 'package.json'), '{"name":"tally","private":true}'); let n = 0; const heard = [];

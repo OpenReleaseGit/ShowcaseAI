@@ -1,6 +1,6 @@
 // The hidden browser and the recorder. Nothing opens on the desktop: the app is drawn off screen at twice its size, so
 // there are no notifications, no other windows and no address bar, and a close-up is still sharp.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,11 @@ const SLOW = /^(xhr|fetch|document|script)$/;
 const PATIENCE = { load: 9000, turn: 2500, hollow: 1800, move: 2600, image: 4000, font: 2000 };
 const LINUX = ['/opt/pw-browsers/chromium', '/usr/bin/google-chrome', '/usr/bin/microsoft-edge', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
 const LOOKS = ['--force-color-profile=srgb', '--no-first-run', '--no-default-browser-check', '--disable-features=Translate,msEdgeSidebarV2', '--font-render-hinting=none'];
+// Browsers like to open a connection ahead of time and leave it silent. A small server that talks to one caller at a time,
+// such as Python's own, then waits for that one for ever, and the app never opens again.
+function plainly(profile) { const f = join(profile, 'Default', 'Preferences'); if (existsSync(f)) return; mkdirSync(join(profile, 'Default'), { recursive: true }); writeFileSync(f, JSON.stringify({ net: { network_prediction_options: 2 } })); }
 export async function openBrowser(profile, args = []) {
+  plainly(profile);
   const base = { headless: true, viewport: null, args: [...LOOKS, ...args], ignoreDefaultArgs: ['--mute-audio'], acceptDownloads: false, locale: 'en-US' };
   const own = process.env.SHOWCASE_BROWSER || (process.platform === 'linux' && LINUX.find(existsSync)), tries = own ? [{ executablePath: own }] : [{ channel: 'msedge' }, { channel: 'chrome' }];
   let why; for (const t of tries) try { return await chromium.launchPersistentContext(profile, { ...base, ...t }); } catch (e) { why = e; }
