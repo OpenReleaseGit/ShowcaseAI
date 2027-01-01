@@ -120,7 +120,7 @@ export const MUSIC = { auto: 'Fits the story', none: 'No music', calm: 'Calm', f
 
 export const DEFAULTS = {
   // About the app
-  context: '', audience: '', must: '', signin: '', docs: '',
+  context: '', audience: '', must: '', skip: '', signin: '', docs: '',
   // The video
   intent: 'full', story: '', outline: [], files: [], style: 'youtube',
   // Where it goes
@@ -171,7 +171,7 @@ export const cleanFiles = (list) => (Array.isArray(list) ? list : []).filter((f)
 
 export function cleanBrief(b = {}) {
   const text = (v, n) => String(v ?? '').slice(0, n), out = { ...DEFAULTS, outline: [], files: [] }, pick = (k, from) => { if (Object.hasOwn(from, b[k])) out[k] = b[k]; };
-  for (const [k, n] of [['context', 8000], ['audience', 400], ['must', 2000], ['signin', 1000], ['story', 12000], ['docs', 1200]]) if (b[k] != null) out[k] = text(b[k], n);
+  for (const [k, n] of [['context', 8000], ['audience', 400], ['must', 2000], ['skip', 1200], ['signin', 1000], ['story', 12000], ['docs', 1200]]) if (b[k] != null) out[k] = text(b[k], n);
   if (b.outline != null) out.outline = cleanOutline(b.outline);
   if (b.files != null) out.files = cleanFiles(b.files);
   pick('style', STYLES); pick('intent', INTENTS); pick('preset', PRESETS); pick('aspect', ASPECTS); pick('viewport', VIEWPORTS);
@@ -189,8 +189,16 @@ export function cleanBrief(b = {}) {
   return out;
 }
 
-// How many scenes fit: few, so that each one has the time to get somewhere, and how many words may be said over them.
-export const scenesFor = (sec, style) => (isShort({ style }) ? (sec <= 20 ? 2 : sec <= 45 ? 3 : 4) : sec <= 20 ? 2 : sec <= 50 ? 3 : sec <= 85 ? 4 : sec <= 130 ? 5 : sec <= 240 ? 6 : 8);
+// How many scenes fit: each one long enough to get somewhere, and none so long that it drags. A scene of a longer film
+// takes about 26 seconds. And how many words may be said over them.
+export const SCENES_MOST = 30;
+export const scenesFor = (sec, style) => (isShort({ style }) ? (sec <= 20 ? 2 : sec <= 45 ? 3 : 4) : sec <= 20 ? 2 : sec <= 50 ? 3 : sec <= 85 ? 4 : Math.min(24, Math.max(5, Math.round(sec / 26))));
+// How many seconds a scene will take in the film, going by what is done in it and by what there is to say meanwhile. It is
+// an estimate. The person, or the plan, can set a time of its own (secs).
+const TAKES = { click: 5.5, double: 5.5, right: 5, choose: 5.5, press: 4, hover: 3.5, scroll: 4, show: 6, wait: 8, drag: 6 }, PACE = { launch: 0.75, short: 0.5, tutorial: 1.15 };
+export const roughly = (s, style) => Math.max(3, Math.round((3 + (s?.moves?.length ? s.moves.reduce((n, m) => n + (m.do === 'type' ? 5 + Math.min(7, String(m.text || '').length * 0.06) : TAKES[m.do] || 5), 0) : 9)) * (PACE[style] || 1)));
+export const secsOf = (s, style) => (+s?.secs > 0 ? +s.secs : roughly(s, style));
+export const filmSecs = (scenes, style) => scenes.reduce((n, s) => n + (s.off ? 0 : secsOf(s, style)), 0);
 export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style === 'launch' ? 1.3 : style === 'tutorial' ? 2 : style === 'short' ? 2.6 : style === 'youtube' ? 2.35 : 2.15));
 
 // The road from an address to a film, in the words the app shows.

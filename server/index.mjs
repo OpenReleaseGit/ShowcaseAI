@@ -12,6 +12,7 @@ import * as openrouter from './ai/openrouter.mjs';
 import { reveal, visit } from './browse.mjs';
 import { cleanRun } from './director.mjs';
 import * as edit from './edit.mjs';
+import * as talk from './talk.mjs';
 import { IMAGE_MOST, INBOX, SONG_MOST, adopt, assetsOf, keepFile, keepImage, keepSong, keepZip, pickFolder, pickProgram } from './files.mjs';
 import * as library from './library.mjs';
 import { piece } from './music.mjs';
@@ -48,7 +49,7 @@ function file(req, res, path, cache = 'no-store') {
 // raw: the handler reads what was sent by itself, because it is a file and not JSON.
 const routes = [], on = (m, p, h, raw) => routes.push([m, new RegExp(`^${p.replace(/:(\w+)/g, '(?<$1>[\\w-]+)')}$`), h, raw]);
 const card = (p) => ({ id: p.id, name: p.name, state: p.state, stage: p.stage, updated: p.updated, source: p.source, film: p.film ? { dur: p.film.dur, at: p.film.at } : null, cover: !!studio.cover(p), colors: p.app?.colors, brief: { preset: p.brief.preset, aspect: p.brief.aspect, intent: p.brief.intent, length: p.brief.length } });
-const full = (p) => { const { tour, ...rest } = p, app = p.kind === 'app' ? p : library.find(p.source); return { ...(p.kind === 'app' ? { videos: library.films(p).map(card) } : { library: app?.id }), ...rest, history: edit.depth(p.id), thumb: !!p.film && !!thumbOf(p), fresh: studio.fresh(p) && existsSync(p.film.file) }; };
+const full = (p) => { const { tour, ...rest } = p, app = p.kind === 'app' ? p : library.find(p.source); return { ...(p.kind === 'app' ? { videos: library.films(p).map(card) } : { library: app?.id }), ...rest, history: { ...edit.depth(p.id), last: edit.latest(p.id) }, talking: talk.busy(p.id), thumb: !!p.film && !!thumbOf(p), fresh: studio.fresh(p) && existsSync(p.film.file) }; };
 // An app as the library shows it.
 const shelf = (a) => ({ id: a.id, name: a.name, what: a.app?.tagline || a.app?.what || '', state: a.state, stage: a.stage, source: a.source, atlas: a.atlas, indexed: a.indexed, recipes: a.know?.flows.length || 0, videos: library.films(a).length, updated: a.updated });
 const account = async () => ({ ...(await connections()), brain: Settings.get('brain', {}) });
@@ -79,7 +80,7 @@ on('GET', '/api/projects/:id', ({ p }) => full(Projects.get(p.id)));
 on('DELETE', '/api/projects/:id', async ({ p, u }) => {
   const x = Projects.get(p.id), all = [...(x.kind === 'app' && u.searchParams.has('videos') ? library.films(x) : []), x];
   for (const y of all) {
-    await studio.stop(y.id).catch((e) => console.error(e)); studio.forget(y.id); Projects.remove(y.id);
+    talk.stop(y.id); await studio.stop(y.id).catch((e) => console.error(e)); studio.forget(y.id); Projects.remove(y.id);
     if (u.searchParams.has('film') && y.film?.file && !Projects.list().some((z) => z.film?.file === y.film.file)) { unpublish(y); for (const f of [y.film.file, y.film.file.replace(/\.mp4$/, '.srt')]) rmSync(f, { force: true }); }
   }
 });
@@ -117,6 +118,9 @@ on('PUT', '/api/projects/:id/line', ({ p, b }) => full(edit.change(p.id, `line $
 })));
 on('PUT', '/api/projects/:id/scene/:scene', ({ p, b }) => full(edit.change(p.id, `off ${p.scene}`, (x) => { const s = x.scenes.find((k) => k.id === p.scene); if (!s) throw oops('No such scene', 404); if (b.off && x.scenes.filter((k) => !k.off).length < 2) throw oops('A film needs at least one scene.'); s.off = !!b.off; })));
 on('PUT', '/api/projects/:id/scenes', ({ p, b }) => full(edit.change(p.id, 'scenes', () => studio.board(p.id, b.scenes))));
+// The chat with the director. The answer can take a while, and can be called off.
+on('POST', '/api/projects/:id/talk', async ({ p, b }) => { const x = idle(p.id); if (b.clear) { x.chat = []; return full(Projects.save(x)); } return full(await talk.say(p.id, b.text, { scene: b.scene })); });
+on('POST', '/api/projects/:id/talk/stop', ({ p }) => { talk.stop(p.id); return full(Projects.get(p.id)); });
 on('PUT', '/api/projects/:id/scene/:scene/step', ({ p, b }) => full(edit.change(p.id, `step ${p.scene} ${b.n}`, () => studio.trim(p.id, p.scene, +b.n, b.keep))));
 on('GET', '/api/projects/:id/sitemap', ({ p }) => ({ text: studio.sitemap(Projects.get(p.id)) }));
 on('GET', '/api/projects/:id/atlas', ({ p }) => studio.atlasOf(Projects.get(p.id)) || { screens: [], edges: [], dead: [], lessons: [] });

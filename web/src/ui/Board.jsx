@@ -1,36 +1,68 @@
-// The storyboard. In the middle: the screen a scene starts on, with every move marked where it happens. On the right:
-// the scene itself, move by move. What is written here is what is carried out, word for word.
+// The storyboard. In the middle all scenes of the film as cards, each with the picture of where it gets to, or one scene
+// up close with every move marked where it happens. On the right: the scene itself, move by move. What is written here is
+// what is carried out, word for word.
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, MousePointerClick, Plus, Trash2 } from 'lucide-react';
-import { PRESS } from '../../../shared/options.js';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CopyPlus, Eye, EyeOff, LayoutGrid, MousePointerClick, Plus, Trash2 } from 'lucide-react';
+import { PRESS, filmSecs, roughly, secsOf } from '../../../shared/options.js';
+import { clock } from '../lib/api.js';
 import { Area, Btn, Field, IconBtn, Notice, Select, Switch } from './kit.jsx';
 import { shotOf } from './Map.jsx';
 import Presses from './Presses.jsx';
 
 const DO = PRESS, ON = /^(click|double|right|type|choose|hover|show)$/;
-// Which screen each move happens on, by following the ways on the map.
-export function trail(scene, atlas) {
-  let at = atlas?.screens.find((s) => s.id === scene.at) || atlas?.screens.find((s) => s.id === atlas.home) || atlas?.screens[0]; if (!at) return [];
-  return (scene.moves || []).map((m) => { const there = m.at && atlas.screens.find((s) => s.id === m.at); if (there) at = there; const here = at, use = m.on && here.uses.find((u) => u.on === m.on) || m.on && here.uses.find((u) => u.name && m.on.toLowerCase().includes(u.name.toLowerCase())), e = use && atlas.edges.find((x) => x.from === here.id && x.on === use.on); if (e) at = atlas.screens.find((s) => s.id === e.to) || at; else if (here.kind !== 'page' && m.do === 'click') at = atlas.screens.find((s) => s.id === here.on) || at; return { m, at: here, use }; });
+// Which screen each move happens on, by following the ways on the map. from: the screen the scene before ended on.
+export function trail(scene, atlas, from) {
+  let at = atlas?.screens.find((s) => s.id === scene.at) || from || atlas?.screens.find((s) => s.id === atlas.home) || atlas?.screens[0]; if (!at) return [];
+  return (scene.moves || []).map((m) => { const there = m.at && atlas.screens.find((s) => s.id === m.at); if (there) at = there; const here = at, use = m.on && here.uses.find((u) => u.on === m.on) || m.on && here.uses.find((u) => u.name && m.on.toLowerCase().includes(u.name.toLowerCase())), e = use && atlas.edges.find((x) => x.from === here.id && x.on === use.on); if (e) at = atlas.screens.find((s) => s.id === e.to) || at; else if (here.kind !== 'page' && m.do === 'click') at = atlas.screens.find((s) => s.id === here.on) || at; return { m, at: here, use, to: at }; });
 }
-export function BoardView({ p, atlas, scene, step, pickStep }) {
+// The screens every scene goes through, in order, each scene starting where the one before it ended.
+export function trails(scenes, atlas) {
+  let from = null; return scenes.map((s) => { const path = trail(s, atlas, from), first = atlas?.screens.find((x) => x.id === s.at) || from || atlas?.screens[0], seen = []; for (const x of [...path.flatMap((k) => [k.at, k.to]), ...(path.length ? [] : [first])]) if (x && seen.at(-1)?.id !== x.id) seen.push(x); if (!s.off) from = seen.at(-1) || from; return seen; });
+}
+// One picture for each scene, if possible one that no scene right before it has: what it gets to, or else what it passes.
+export function covers(scenes, atlas) { const used = []; return trails(scenes, atlas).map((seen) => { const pick = [...seen].reverse(), x = pick.find((s) => !used.includes(s.id)) || pick.find((s) => s.id !== used.at(-1)) || pick[0]; if (x) used.push(x.id); return x; }); }
+const footage = (p, s) => (s.take && !s.stale ? `/media/${p.id}/take/${s.take.id}/${s.take.frames.length - 1}.jpg?v=1` : '');
+
+// Every scene at once. Cards are dragged into another order, or moved with Alt and the arrow keys.
+export function Overview({ p, atlas, scene, pick, open, change, locked, ask }) {
+  const [drag, setDrag] = useState(null), [to, setTo] = useState(null), [said, setSaid] = useState(''), box = useRef(null), list = p.scenes, style = p.brief.style, secs = filmSecs(list, style), pics = covers(list, atlas), want = p.brief.length, off = secs < want * 0.75 ? 'short' : secs > want * 1.3 ? 'long' : '';
+  const put = (n, text) => { change(n); setSaid(text); }, shift = (i, d) => { const j = i + d; if (j < 0 || j >= list.length) return; const n = [...list], [s] = n.splice(i, 1); n.splice(j, 0, s); put(n, `${s.title} is now scene ${j + 1}`); requestAnimationFrame(() => box.current?.querySelector(`[data-s="${s.id}"] .card-o`)?.focus()); };
+  const drop = () => { const i = list.findIndex((s) => s.id === drag); if (i >= 0 && to != null && to !== i && to !== i + 1) { const n = [...list], [s] = n.splice(i, 1); n.splice(to > i ? to - 1 : to, 0, s); put(n, `${s.title} is now scene ${n.indexOf(s) + 1}`); } setDrag(null); setTo(null); };
+  const over = (e, i) => { if (!drag) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setTo(e.clientX > r.left + r.width / 2 ? i + 1 : i); };
+  const add = (i) => { const n = [...list]; n.splice(i + 1, 0, { title: 'New scene', goal: '', moves: [], at: '' }); change(n, i + 1); setSaid('A scene was added'); };
+  let at = 0;
+  return <div className="board all"><header><div><h2>{p.tale?.want ? p.tale.want[0].toUpperCase() + p.tale.want.slice(1) : 'The storyboard'}</h2>{p.tale?.hook && <p>{p.tale.hook}</p>}</div><div className={`sum ${off}`}><b>{list.filter((s) => !s.off).length} scenes, about {clock(secs * 1000)}</b><span>{off ? `${off === 'short' ? 'Shorter' : 'Longer'} than the ${clock(want * 1000)} you asked for` : `You asked for ${clock(want * 1000)}`}</span>{off && ask && <Btn size="sm" disabled={locked || p.talking} onClick={() => ask(off === 'short' ? `Make it about ${clock(want * 1000)} long. Add scenes for parts of the app that are not in it yet.` : `Bring it down to about ${clock(want * 1000)}. Cut what matters least.`)}>{off === 'short' ? 'Have the director fill it' : 'Have the director cut it'}</Btn>}</div></header>
+    <ol className="cards-s" ref={box} onDragOver={(e) => drag && e.preventDefault()} onDrop={(e) => { e.preventDefault(); drop(); }}>{list.map((s, i) => { const x = pics[i], live = footage(p, s), n = secsOf(s, style), from = at; if (!s.off) at += n; const on = scene?.id === s.id;
+      return <li key={s.id} data-s={s.id} className={`card-s ${on ? 'on' : ''} ${s.off ? 'off' : ''} ${drag === s.id ? 'held' : ''} ${drag && to === i ? 'before' : ''} ${drag && to === list.length && i === list.length - 1 ? 'after' : ''}`} draggable={!locked} onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.title); setDrag(s.id); }} onDragEnd={() => { setDrag(null); setTo(null); }} onDragOver={(e) => over(e, i)}>
+        <button type="button" className="card-o" aria-pressed={on} title="Click to edit it, double-click to see every move" onClick={() => pick(s.id)} onDoubleClick={() => { pick(s.id); open(true); }} onKeyDown={(e) => { const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]; if (d && e.altKey && !locked) { e.preventDefault(); shift(i, d); } else if (e.key === 'Enter' && on) { e.preventDefault(); open(true); } }}>
+          <span className="pic-s">{live || x ? <img src={live || shotOf(p, x.id)} alt="" loading="lazy" draggable={false} /> : null}<i>{i + 1}</i><time>{s.off ? 'Not in the video' : `${clock(from * 1000)}, ${n} s`}</time></span>
+          <b>{s.title}</b><span className="goal">{s.goal}</span>
+          <span className="meta"><span className={`dot ${s.stuck ? 'warn' : s.take && !s.stale ? 'ok' : ''}`} /><span>{s.moves?.length || 'No'} {s.moves?.length === 1 ? 'press' : 'presses'}{s.stuck ? ', could not be recorded' : s.stale ? ', record again' : s.take ? ', recorded' : ''}{s.moves?.some((m) => m.lost) ? ', one is not in the index' : ''}{x && !s.stuck && !s.take ? `, ${x.name}` : ''}</span></span></button>
+        <span className="tools"><IconBtn label={`See every move of scene ${i + 1}`} onClick={() => { pick(s.id); open(true); }}><MousePointerClick size={13} /></IconBtn><IconBtn label={`Move scene ${i + 1} earlier`} disabled={locked || !i} onClick={() => shift(i, -1)}><ArrowLeft size={13} /></IconBtn><IconBtn label={`Move scene ${i + 1} later`} disabled={locked || i === list.length - 1} onClick={() => shift(i, 1)}><ArrowRight size={13} /></IconBtn><span className="sp" /><IconBtn label={`Add a scene after scene ${i + 1}`} disabled={locked} onClick={() => add(i)}><Plus size={13} /></IconBtn><IconBtn label={`Copy scene ${i + 1}`} disabled={locked} onClick={() => { const n = [...list]; n.splice(i + 1, 0, { title: s.title, goal: s.goal, why: s.why, say: s.say, at: s.at, end: s.end, secs: s.secs, moves: s.moves }); change(n, i + 1); setSaid(`${s.title} was copied`); }}><CopyPlus size={13} /></IconBtn><IconBtn label={s.off ? `Put scene ${i + 1} back into the video` : `Leave scene ${i + 1} out of the video`} disabled={locked || (!s.off && list.filter((k) => !k.off).length < 2)} onClick={() => put(list.map((k) => (k.id === s.id ? { ...k, off: !k.off } : k)), s.off ? `${s.title} is back` : `${s.title} is left out`)}>{s.off ? <EyeOff size={13} /> : <Eye size={13} />}</IconBtn><IconBtn label={`Remove scene ${i + 1}`} disabled={locked || list.length < 2} onClick={() => put(list.filter((k) => k.id !== s.id), `${s.title} was removed. Ctrl+Z brings it back`)}><Trash2 size={13} /></IconBtn></span></li>; })}
+      {!locked && <li className="card-n"><button type="button" onClick={() => add(list.length - 1)}><Plus size={18} aria-hidden="true" />Add a scene</button></li>}</ol>
+    <span className="sr" role="status">{said}</span></div>;
+}
+export function BoardView({ p, atlas, scene, step, pickStep, pick, all }) {
   if (!scene) return <div className="insp-0"><p>Pick a scene in the timeline below.</p></div>;
-  const path = trail(scene, atlas), shots = []; path.forEach((x, i) => { const last = shots.at(-1); if (last && last.at.id === x.at.id) last.marks.push({ ...x, i }); else shots.push({ at: x.at, marks: [{ ...x, i }] }); }); if (!shots.length && atlas) { const at = atlas.screens.find((s) => s.id === scene.at) || atlas.screens[0]; if (at) shots.push({ at, marks: [] }); }
-  return <div className="board"><header><h2>{scene.title}</h2><p>{scene.goal}</p></header>
+  const n = p.scenes.indexOf(scene), before = trails(p.scenes.slice(0, n), atlas).filter((_, i) => !p.scenes[i].off).at(-1)?.at(-1), path = trail(scene, atlas, before), shots = []; path.forEach((x, i) => { const last = shots.at(-1); if (last && last.at.id === x.at.id) last.marks.push({ ...x, i }); else shots.push({ at: x.at, marks: [{ ...x, i }] }); }); if (!shots.length && atlas) { const at = atlas.screens.find((s) => s.id === scene.at) || before || atlas.screens[0]; if (at) shots.push({ at, marks: [] }); } else if (path.length && path.at(-1).to.id !== path.at(-1).at.id) shots.push({ at: path.at(-1).to, marks: [] });
+  return <div className="board"><header><div className="acts"><Btn size="sm" onClick={all}><LayoutGrid size={13} />All scenes</Btn><IconBtn label="The scene before" disabled={n < 1} onClick={() => pick(p.scenes[n - 1].id)}><ArrowLeft size={14} /></IconBtn><IconBtn label="The next scene" disabled={n >= p.scenes.length - 1} onClick={() => pick(p.scenes[n + 1].id)}><ArrowRight size={14} /></IconBtn></div><h2>{n + 1}. {scene.title}</h2><p>{scene.goal}</p></header>
     <ol className="strip">{shots.map((s, k) => <li key={k}><div className="panel-s"><img src={shotOf(p, s.at.id)} alt={`The screen ${s.at.name}`} />{s.marks.map(({ m, use, i }) => { const [W, H] = s.at.size || [1440, 810]; return use?.rect && <button type="button" key={i} className={`hot ${step === i ? 'on' : ''}`} style={{ left: `${(use.rect[0] / W) * 100}%`, top: `${(use.rect[1] / H) * 100}%`, width: `${(use.rect[2] / W) * 100}%`, height: `${(use.rect[3] / H) * 100}%` }} aria-label={`Move ${i + 1}: ${m.label || DO[m.do]}`} onClick={() => pickStep(i)}><i>{i + 1}</i></button>; })}</div>
       <p><b>{s.at.name}</b></p><ol>{s.marks.map(({ m, i }) => <li key={i} className={step === i ? 'on' : ''}><button type="button" onClick={() => pickStep(i)}><i>{i + 1}</i><span>{m.label || `${DO[m.do]} ${m.on || m.key || m.for || ''}`}{m.text && <small>“{m.text}”</small>}</span></button></li>)}</ol></li>)}</ol>
     {!scene.moves?.length && <p className="dim">This scene has no moves written down. The AI works out how to reach its goal while it records.</p>}
   </div>;
 }
 export function SceneForm({ p, atlas, scene, step, pickStep, save, remove, locked }) {
+  const k = p.scenes.findIndex((x) => x.id === scene.id), before = trails(p.scenes.slice(0, Math.max(0, k)), atlas).filter((_, i) => !p.scenes[i].off).at(-1)?.at(-1);
   const [pick, setPick] = useState(false), [s, setS] = useState(scene), dirty = useRef(false), box = useRef(null); useEffect(() => { if (!dirty.current) setS(scene); }, [scene]);
   const put = (x, now) => { dirty.current = true; setS((was) => { const n = { ...was, ...x }; if (now) queueMicrotask(() => { dirty.current = false; save(n); }); return n; }); }, done = () => { if (dirty.current) { dirty.current = false; save(s); } };
-  const move = (i, x, now) => put({ moves: s.moves.map((m, k) => (k === i ? { ...m, ...x, mine: true, lost: undefined, ...(x.on != null ? { at: undefined } : {}) } : m)) }, now), moves = s.moves || [], path = trail(s, atlas);
+  const move = (i, x, now) => put({ moves: s.moves.map((m, k) => (k === i ? { ...m, ...x, mine: true, lost: undefined, ...(x.on != null ? { at: undefined } : {}) } : m)) }, now), moves = s.moves || [], path = trail(s, atlas, before);
   useEffect(() => { if (step != null) box.current?.querySelector(`[data-m="${step}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [step]);
   const swap = (i, d) => { const n = [...moves], [m] = n.splice(i, 1); n.splice(i + d, 0, m); put({ moves: n }, true); pickStep(i + d); };
   return <fieldset className="insp" disabled={locked} ref={box} onBlur={(e) => { if (!/^(SELECT|BUTTON)$/.test(e.target.tagName)) done(); }}>
     <Field label="Scene title">{(id) => <input id={id} className="inp" value={s.title} onChange={(e) => put({ title: e.target.value })} />}</Field>
     <Field label="What it shows">{(id) => <Area id={id} value={s.goal} onChange={(v) => put({ goal: v })} />}</Field>
+    <Field label="What to say here" hint="Optional. The writer works it into the narration.">{(id, hint) => <Area id={id} aria-describedby={hint} value={s.say || ''} onChange={(v) => put({ say: v })} />}</Field>
+    <Field label="Seconds in the video" hint={s.secs ? 'Empty it to go by what happens in the scene.' : 'An estimate from what happens in the scene.'}>{(id, hint) => <input id={id} aria-describedby={hint} className="inp" type="number" min={2} max={180} value={s.secs || ''} placeholder={roughly(s, p.brief.style)} onChange={(e) => put({ secs: +e.target.value || null })} />}</Field>
     {atlas && <Field label="Starts on">{(id) => <Select id={id} value={s.at || ''} onChange={(v) => put({ at: v }, true)} options={[['', 'Where the scene before ended'], ...atlas.screens.map((x) => [x.id, x.name])]} />}</Field>}
     <h4>Moves</h4>
     <ol className="moves">{moves.map((m, i) => { const list = path[i]?.at; return <li key={i} data-m={i} className={`${step === i ? 'on' : ''} ${m.lost ? 'lost' : ''}`} title={m.lost ? 'This is on no screen of the index yet, so the AI looks for it while it records.' : undefined} onFocus={() => step !== i && pickStep(i)}><span className="num">{i + 1}</span><div>

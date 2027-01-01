@@ -3,12 +3,13 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULTS, PRESETS, STAGES, STYLES, TYPING, viewportOf } from '../shared/options.js';
+import { DEFAULTS, PRESETS, SCENES_MOST, STAGES, STYLES, TYPING, viewportOf } from '../shared/options.js';
 import { timeline } from '../shared/timeline.js';
 import { sees } from './ai/llm.mjs';
 import * as maps from './atlas.mjs';
 import { Camera } from './camera.mjs';
 import * as director from './director.mjs';
+import { greet } from './talk.mjs';
 import { TOLD, forget as unhistory, spoken } from './edit.mjs';
 import { ingest, links } from './docs.mjs';
 import { pictures, texts } from './files.mjs';
@@ -297,7 +298,7 @@ async function plan(p, signal) {
   // The first idea is read once more the way a viewer would, and written again without what would lose them.
   if (r.scenes.length > 1) { note(p, 'Reading the storyboard as a viewer would'); r = await director.plan({ ...ask, draft: r }).catch((e) => { signal.throwIfAborted(); console.error('second draft:', e.message); return r; }); }
   p.tale = r.tale; if (r.tale.want) say(p, `The story: ${r.tale.want}`, 'know');
-  p.app.name = r.name; p.app.tagline = r.tagline; if (!p.named) p.name = r.name; p.scenes = r.scenes.map((s) => ({ id: uid(), ...s })); p.flips = []; p.script = null; say(p, `${p.scenes.length} scenes: ${p.scenes.map((s) => s.title).join(', ')}`, 'know');
+  p.app.name = r.name; p.app.tagline = r.tagline; if (!p.named) p.name = r.name; p.scenes = r.scenes.map((s) => ({ id: uid(), ...s })); p.flips = []; p.script = null; greet(p, r.question); say(p, `${p.scenes.length} scenes: ${p.scenes.map((s) => s.title).join(', ')}`, 'know');
   if (p.brief.ask) return { what: 'plan' };
 }
 
@@ -590,8 +591,9 @@ const bare = (moves = []) => moves.map(({ at: _a, lost: _l, mine: _m, ...m }) =>
 export function board(id, list) {
   const p = Projects.get(id); if (busy() === id) throw Object.assign(new Error('Wait until this step is done.'), { status: 409 }); if (!Array.isArray(list) || !list.length) throw Object.assign(new Error('Keep at least one scene.'), { status: 400 });
   const was = p.scenes, words = new Map((p.script?.scenes || []).map((s, i) => [was[i]?.id, s])), text = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n), ids = new Set((atlasOf(p)?.screens || []).map((x) => x.id));
-  p.scenes = list.slice(0, 20).map((s) => {
-    const old = was.find((x) => x.id === s.id), next = { ...(old || { id: uid(), why: '' }), title: text(s.title, 48) || 'Scene', goal: text(s.goal, 900), at: ids.has(s.at) ? s.at : '', end: text(s.end, 120), moves: director.cleanMoves(s.moves ?? old?.moves, true), off: !!s.off }; if (!next.goal && !next.moves.length) next.goal = next.title;
+  p.scenes = list.slice(0, SCENES_MOST).map((s) => {
+    const old = was.find((x) => x.id === s.id), next = { ...(old || { id: uid(), why: '' }), title: text(s.title, 48) || 'Scene', goal: text(s.goal, 900), at: ids.has(s.at) ? s.at : '', end: text(s.end, 120), moves: director.cleanMoves(s.moves ?? old?.moves, true), off: !!s.off, secs: +s.secs > 0 ? Math.round(Math.min(180, Math.max(2, +s.secs))) : undefined };
+    for (const k of ['why', 'because', 'open', 'say']) if (s[k] != null) next[k] = text(s[k], 300); if (next.exact && !next.moves.some((m) => m.mine)) delete next.exact; if (!next.goal && !next.moves.length) next.goal = next.title;
     if (old?.take && JSON.stringify([old.goal, old.at || '', bare(old.moves)]) !== JSON.stringify([next.goal, next.at, bare(next.moves)])) next.stale = true; return next;
   });
   // Where each move happens, as far as the index knows. Nothing the person wrote is changed or added to.

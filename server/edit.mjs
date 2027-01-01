@@ -11,7 +11,7 @@ const oops = (m, status = 400) => Object.assign(new Error(m), { status }), MOST 
 const past = new Map(); // project id -> { back: [], on: [] }: how the cut was before each change, and what was undone
 const of = (id) => { if (!past.has(id)) past.set(id, { back: [], on: [] }); return past.get(id); };
 // What the person writes before there is a film has a page of its own, which keeps its own text. Undo is for the cut.
-export const TOLD = ['intent', 'story', 'must', 'audience', 'outline', 'files', 'context', 'docs', 'signin', 'setup', 'ask', 'own', 'vm', 'remap'];
+export const TOLD = ['intent', 'story', 'must', 'skip', 'audience', 'outline', 'files', 'context', 'docs', 'signin', 'setup', 'ask', 'own', 'vm', 'remap'];
 const told = (b) => Object.fromEntries(TOLD.map((k) => [k, b[k]]));
 // Footage is shared, not copied: only which steps are in the cut can change by hand.
 const snap = (p) => ({ brief: structuredClone(p.brief), script: structuredClone(p.script || null), scenes: p.scenes.map((s) => ({ ...s, ...(s.take ? { take: { ...s.take, steps: s.take.steps.map((k) => ({ ...k })) } } : {}) })) });
@@ -26,10 +26,13 @@ export function change(id, key, fn) {
   const p = Projects.get(id), was = snap(p); fn(p); if (!p.scenes.length || key === 'told') return Projects.save(p);
   const h = of(id), last = h.back.at(-1); if (!(last && last.key === key && /^brief |pause$/.test(key) && Date.now() - last.at < 1500)) h.back.push({ ...was, key }); h.back.at(-1).at = Date.now(); if (h.back.length > MOST) h.back.shift(); h.on = []; return Projects.save(p);
 }
+// What the last change was, so that the chat with the director can offer to take back its own.
+export const latest = (id) => past.get(id)?.back.at(-1)?.key || '';
 export const briefKey = (b) => { const k = Object.keys(b).filter((x) => !TOLD.includes(x)); return k.length ? `brief ${k.join()}` : 'told'; };
 export function undo(id, redo) {
   const p = Projects.get(id), h = of(id), from = redo ? h.on : h.back, to = redo ? h.back : h.on, x = from.pop(); if (!x) throw oops(redo ? 'There is nothing to redo.' : 'There is nothing to undo.');
-  to.push({ ...snap(p), key: '' }); p.brief = cleanBrief({ ...x.brief, ...told(p.brief) }); p.script = x.script; p.scenes = x.scenes; return Projects.save(p);
+  to.push({ ...snap(p), key: x.key }); const talk = /^talk /.test(x.key) && p.chat?.find((m) => m.id === x.key.slice(5)); if (talk) talk.undone = !redo;
+  p.brief = cleanBrief({ ...x.brief, ...told(p.brief), ...(talk ? { skip: x.brief.skip } : {}) }); p.script = x.script; p.scenes = x.scenes; return Projects.save(p);
 }
 
 // ---------- Lines ----------

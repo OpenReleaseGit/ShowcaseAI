@@ -10,13 +10,15 @@ export function useOn(s, on) {
   if (!s || !on) return null; const same = s.uses.find((u) => u.on === on); if (same) return same; const all = s.uses.filter((u) => u.name).map((u, i) => ({ ref: i + 1, role: u.role, name: u.name, u })), x = find(all, on, 0.75); return x?.u || null;
 }
 const wordsOn = (s, on) => { const w = plain(said(on)); return !!w && [s.name, ...s.words, ...s.rows.flatMap((r) => r.eg), ...s.uses.flatMap((u) => [u.name, ...(u.options || [])])].some((t) => { const k = plain(t); return k && (k.includes(w) || (k.length > 5 && w.includes(k))); }); };
+// Words that stand on a screen just so, which is enough to go there for them.
+const reads = (s, on) => { const w = plain(said(on)); return w.length > 1 && [s.name, ...s.words, ...s.rows.flatMap((r) => r.eg)].some((t) => { const k = plain(t); return k === w || (w.length > 4 && k.includes(w)); }); };
 const edgeOf = (atlas, s, on) => reach(atlas, s.id).ways[s.id]?.find((e) => e.on === on);
 const parent = (atlas, s) => { const e = s.kind !== 'page' && atlas.edges.find((x) => x.from === s.id && x.how === 'escape'); return atlas.screens.find((x) => x.id === (e ? e.to : s.on)) || null; };
 // The steps from one screen to another, as moves of a hand.
 export const steps = (way) => way.map((e) => { const key = e.how === 'escape' ? 'Escape' : /^key "(.+)"$/.exec(e.on)?.[1]; return key ? { do: 'press', key, at: e.from, label: '' } : { do: 'click', on: e.on, at: e.from, label: `Open ${said(e.on)}`.slice(0, 90) }; });
 // The nearest screen that has a control, and the way there.
-export function wayTo(atlas, from, on, most = 4) {
-  let best = null; for (const s of atlas.screens) { if (s.id === from.id) continue; const u = useOn(s, on); if (!u) continue; const way = route(atlas, from.id, s.id); if (way && way.length <= most && (!best || way.length < best.way.length)) best = { s, u, way }; } return best;
+export function wayTo(atlas, from, on, most = 4, words = false) {
+  let best = null; for (const s of atlas.screens) { if (s.id === from.id) continue; const u = useOn(s, on) || (words && reads(s, on) ? { on, role: 'text' } : null); if (!u) continue; const way = route(atlas, from.id, s.id); if (way && way.length <= most && (!best || way.length < best.way.length)) best = { s, u, way }; } return best;
 }
 // Goes through the moves of one scene. start: where it begins when the scene does not say. bridge: whether missing steps are
 // put in. typed: what was typed earlier in the film, which is on the screen by then though no index can know it.
@@ -31,7 +33,7 @@ export function rehearse(atlas, scene, { start = null, bridge = true, typed = ne
     if (!u && shut && parent(atlas, at) && useOn(parent(atlas, at), m.on)) { at = parent(atlas, at); u = useOn(at, m.on); }
     if (!u && !blind) {
       const mine = [...typed].some((t) => t && (plain(said(m.on)).includes(t) || t.includes(plain(said(m.on))))), here = words && wordsOn(at, m.on); if (mine && shut) at = parent(atlas, at) || at; if (!mine && !here) {
-        const w = wayTo(atlas, at, m.on); if (w && bridge) { out.push(...steps(w.way)); at = w.s; u = w.u; } else if (w) { at = w.s; u = w.u; } else if (!words) gaps.push({ on: m.on, at }); }
+        const w = wayTo(atlas, at, m.on, 4, words); if (w && bridge) { out.push(...steps(w.way)); at = w.s; u = w.u; } else if (w) { at = w.s; u = w.u; } else if (!words) gaps.push({ on: m.on, at }); }
     }
     const known = !!u; out.push({ ...own, ...(known && bridge ? { on: u.on } : {}), ...(blind && !known ? {} : { at: at.id }), ...(gaps.at(-1)?.on === m.on && !known ? { lost: true } : {}) }); shut = false; if (!/^(click|double|right|choose|type)$/.test(m.do)) continue;
     if (m.do === 'type') { shut = !!m.enter; continue; } const e = known && edgeOf(atlas, at, u.on); if (e) { go(e.to); continue; }
@@ -47,7 +49,7 @@ export function rehearseAll(atlas, scenes, opts = {}) {
   }); return { scenes: all, wrong };
 }
 // The steps of the instructions in which the person wrote down every press. Their scene does exactly those, in that order.
-const same = (a, b) => a.do === b.do && plain(said(a.on || a.key || a.for)) === plain(said(b.on || b.key || b.for));
+export const same = (a, b) => a.do === b.do && plain(said(a.on || a.key || a.for)) === plain(said(b.on || b.key || b.for));
 export function obey(scenes, outline = []) {
   const out = scenes.map((s) => ({ ...s })); outline.forEach((step, k) => {
     if (!step.moves?.length) return; let s = out.find((x) => x.covers?.includes(k + 1)); const at = step.moves[0].at || step.page?.id || '';
