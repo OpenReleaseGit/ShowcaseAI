@@ -11,6 +11,8 @@ export function start(args, { signal } = {}) {
   const done = new Promise((ok, no) => { p.on('error', (e) => no(e.code === 'ENOENT' ? new Error('FFmpeg is missing. Install it, or use the ShowcaseAI app, which brings it.') : e)); p.on('close', (c) => (c === 0 ? ok() : no(new Error(`FFmpeg: ${err.trim().split('\n').pop() || `stopped (${c})`}`)))); });
   done.catch(() => {}); return { p, done };
 }
+// FFmpeg that waits for its next picture doesn't hear a polite stop, and whoever waits for it to end would wait for ever.
+export const halt = (p) => { p.stdin.destroy(); p.kill('SIGKILL'); };
 export async function ffmpeg(args, o) { const { p, done } = start(args, o); p.stdin.end(); p.stdout.resume(); await done; }
 // Any sound file as { rate, data } with one channel.
 export async function decode(buf, rate = 48000) {

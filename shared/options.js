@@ -2,25 +2,44 @@
 export const STYLES = {
   professional: {
     name: 'Professional', line: 'Calm, precise, product-led',
-    voice: 'A senior product presenter. Calm, exact, warm. Short declarative sentences. No hype.',
+    voice: 'Someone who uses this app every day, showing it to a colleague they respect. Calm, exact, warm. Says why before what. No hype.',
+    act: 'Speak like a calm, experienced person showing a colleague something they genuinely like. Warm, unhurried, natural ups and downs, small pauses before what matters. The same voice, mood and pace all the way through.',
     zoom: 1.7, pace: 1, enter: 0.6, title: 'rise',
   },
   youtube: {
     name: 'YouTube', line: 'Upbeat host, quick cuts',
-    voice: 'A software YouTuber who has really used this. Conversational and quick, talks to one viewer as "you". Real opinions tied to what is on screen. Never says "hey guys", never asks to like or subscribe.',
+    voice: 'A host people come back for. Talks to one viewer, as "you" and "I", the way you tell a friend about something odd you just found. Curious, quick, a little dry. Sets things up, holds back the answer, lets the screen deliver it, and then reacts in three words. Has opinions and admits it when something is only half as good. Short sentences next to long ones. Never says "hey guys", never asks to like or subscribe, never sells.',
+    act: 'Speak like a host telling a friend about something odd they just found: lively, curious, amused, real emphasis on the words that matter, quicker when things move, a small held breath before a result, and an honest smile when it works. The same voice and energy all the way through.',
     zoom: 2, pace: 1.12, enter: 0.42, title: 'punch',
+  },
+  short: {
+    name: 'Short', line: 'Made for the phone: close, quick, never still',
+    voice: 'Someone who grabs your sleeve because of one odd thing they just saw on a screen. Talks to one person, as "you" and "I". Starts in the middle of the thought. Very short sentences, most under nine words, each one a reason to hear the next. Dry, quick, amused. Reacts in one or two words. Never greets, never explains what a video is about, never asks for anything.',
+    act: 'Speak like someone telling a friend one surprising thing in passing: quick, close, amused, no pauses between thoughts except one small held breath right before the surprise. The same voice and energy from the first word to the last.',
+    zoom: 2.6, pace: 1.6, enter: 0.2, title: 'punch', short: true,
   },
   launch: {
     name: 'Launch trailer', line: 'Few words, big moments',
     voice: 'A launch film. Very few words. One idea per line, most lines under nine words. Let the picture do the work.',
+    act: 'Speak like the voice of a launch film: confident, close, sparing, with room around every line. The same voice all the way through.',
     zoom: 2.1, pace: 1.18, enter: 0.38, title: 'wide',
   },
   tutorial: {
     name: 'Tutorial', line: 'Step by step, unhurried',
-    voice: 'A patient teacher. Says where to click and what happens, in order. Names controls by the exact words on screen.',
+    voice: 'A patient teacher. Says where to click and what happens, in order. Names controls by the exact words on screen, and says what each step is for.',
+    act: 'Speak like a patient teacher sitting next to the viewer: clear, friendly, steady. The same voice and pace all the way through.',
     zoom: 1.8, pace: 0.94, enter: 0.6, title: 'rise',
   },
 };
+
+// What a short is, for whoever plans, writes or judges one.
+export const SHORT = `This is a SHORT: vertical, watched on a phone, in the hand, with a thumb already on the next one. It is not a small version of a longer film.
+- One surprise and nothing else. If it takes two sentences to say what the film is about, it is two films.
+- The first second is the surprise itself, on screen and in words. No situation, no name, no "so I found this app".
+- Something changes on screen every one or two seconds. A scene in which somebody only looks at something is not a scene.
+- Every line is under ten words, and most are under seven. Half of what one wants to explain is left out, and the picture says it.
+- The turn comes past the middle, and the film stops the moment it has landed. No summing up, no advice, no goodbye.
+- It runs in a loop: the last words lead straight back into the first ones, so that somebody sees it twice before noticing.`;
 
 // What the video is for. It changes what the AI plans, not how it looks.
 export const INTENTS = {
@@ -39,15 +58,19 @@ export const LENGTHS = { 15: '15 sec', 30: '30 sec', 45: '45 sec', 60: '1 min', 
 // most: the longest the platform accepts, in seconds. safe: the part of a tall frame the platform's own buttons cover.
 export const PRESETS = {
   youtube: { name: 'YouTube video', line: '16:9 landscape', aspect: '16:9', size: 1080, fps: 60, length: 120 },
-  'youtube-short': { name: 'YouTube Short', line: '9:16 vertical, up to 3 min', aspect: '9:16', size: 1080, fps: 60, length: 45, most: 180 },
-  'instagram-reel': { name: 'Instagram Reel', line: '9:16 vertical, up to 3 min', aspect: '9:16', size: 1080, fps: 30, length: 30, most: 180 },
+  'youtube-short': { name: 'YouTube Short', line: '9:16 vertical, up to 3 min', aspect: '9:16', size: 1080, fps: 60, length: 35, most: 180, short: true },
+  'instagram-reel': { name: 'Instagram Reel', line: '9:16 vertical, up to 3 min', aspect: '9:16', size: 1080, fps: 30, length: 30, most: 180, short: true },
   'instagram-feed': { name: 'Instagram feed video', line: '4:5 portrait', aspect: '4:5', size: 1080, fps: 30, length: 45, most: 3600 },
-  tiktok: { name: 'TikTok', line: '9:16 vertical', aspect: '9:16', size: 1080, fps: 30, length: 30, most: 600 },
+  tiktok: { name: 'TikTok', line: '9:16 vertical', aspect: '9:16', size: 1080, fps: 30, length: 30, most: 600, short: true },
   linkedin: { name: 'LinkedIn', line: '1:1 square feed video', aspect: '1:1', size: 1080, fps: 30, length: 60, most: 600 },
   x: { name: 'X post', line: '16:9, up to 2:20', aspect: '16:9', size: 1080, fps: 30, length: 45, most: 140 },
   custom: { name: 'Custom', line: 'Set every value yourself' },
 };
-export const presetOf = (id) => { const { aspect, size, fps, length } = PRESETS[id] || {}; return aspect ? { preset: id, aspect, size, fps, length } : { preset: 'custom' }; };
+// A film for a phone is a film of its own kind: its style and the look of its captions come with it, and go with it again.
+export const PHONE = { capStyle: 'pop', capPos: 'middle', capSize: 'l' }, USUAL = { capStyle: 'box', capPos: 'bottom', capSize: 'm' };
+export const isShort = (b) => !!STYLES[b?.style]?.short;
+export const styled = (style, was = {}) => ({ style, ...(isShort({ style }) === isShort(was) ? {} : isShort({ style }) ? PHONE : USUAL) });
+export const presetOf = (id, was = {}) => { const { aspect, size, fps, length, short } = PRESETS[id] || {}; return aspect ? { preset: id, aspect, size, fps, length, ...(short ? styled('short', was) : isShort(was) ? styled('youtube', was) : {}) } : { preset: 'custom' }; };
 // True when the four values still are what the preset set.
 export const matches = (b) => { const p = PRESETS[b.preset]; return !!p?.aspect && p.aspect === b.aspect && p.size === b.size && p.fps === b.fps && p.length === b.length; };
 // The picture in pixels. Both sides are even, as video encoders want.
@@ -92,13 +115,14 @@ export const CLICK_STYLES = { ring: 'Ring', pulse: 'Pulse', target: 'Target' };
 export const TYPING = { slow: ['Slow', 1.7], natural: ['Natural', 1], fast: ['Fast', 0.45] };
 
 // What plays under the narrator. All of it is made by the app itself, so it is free to use anywhere.
-export const MUSIC = { none: 'No music', calm: 'Calm', focus: 'Focus', bright: 'Bright', drive: 'Drive', own: 'Your file' };
+// auto: whatever fits the idea of the film.
+export const MUSIC = { auto: 'Fits the story', none: 'No music', calm: 'Calm', focus: 'Focus', bright: 'Bright', drive: 'Drive', own: 'Your file' };
 
 export const DEFAULTS = {
   // About the app
   context: '', audience: '', must: '', signin: '', docs: '',
   // The video
-  intent: 'full', story: '', outline: [], files: [], style: 'professional',
+  intent: 'full', story: '', outline: [], files: [], style: 'youtube',
   // Where it goes
   preset: 'youtube', aspect: '16:9', size: 1080, fps: 60, length: 60,
   // Camera
@@ -110,7 +134,7 @@ export const DEFAULTS = {
   // Pointer and keys
   cursor: 'arrow', cursorSize: 'm', halo: false, clickFx: true, clickStyle: 'ring', fxColor: '#ff4d3d', keyFx: true, typing: 'natural', clicks: true, keySound: false,
   // Music, and how loud it is
-  music: 'none', musicVol: 50, musicFile: '', musicName: '',
+  music: 'auto', musicVol: 50, sounds: true, musicFile: '', musicName: '',
   // Before filming
   viewport: 'auto',
   ask: true, // stop for a yes at every step a person would want to look at: the commands, the storyboard, the cut
@@ -120,8 +144,11 @@ export const DEFAULTS = {
   setup: false, // let the person use the app first, to sign in or enter keys
 };
 // What is remembered from one video to the next. Never what was said about one particular app.
-export const STICKY = ['style', 'preset', 'aspect', 'size', 'fps', 'length', 'follow', 'zoom', 'intensity', 'transition', 'captions', 'capStyle', 'capPos', 'capSize', 'bg', 'bgColor', 'bgColor2', 'frame', 'cursor', 'cursorSize', 'halo', 'clickFx', 'clickStyle', 'fxColor', 'keyFx', 'typing', 'clicks', 'keySound', 'music', 'musicVol', 'viewport', 'ask'];
+export const STICKY = ['style', 'preset', 'aspect', 'size', 'fps', 'length', 'follow', 'zoom', 'intensity', 'transition', 'captions', 'capStyle', 'capPos', 'capSize', 'bg', 'bgColor', 'bgColor2', 'frame', 'cursor', 'cursorSize', 'halo', 'clickFx', 'clickStyle', 'fxColor', 'keyFx', 'typing', 'clicks', 'keySound', 'music', 'musicVol', 'sounds', 'viewport', 'ask'];
 export const sticky = (b) => Object.fromEntries(STICKY.filter((k) => b[k] !== undefined && !(k === 'music' && b[k] === 'own')).map((k) => [k, b[k]]));
+// What was remembered before sounds and fitting music existed still says "none" where nobody chose that.
+export const recall = (b = {}) => (b.sounds === undefined ? Object.fromEntries(Object.entries(b).filter(([k, v]) => !(k === 'music' && v === 'none') && !(k === 'style' && v === 'professional'))) : b);
+export const tuneOf = (b, idea) => (b.music === 'auto' ? idea?.tune || 'focus' : b.music);
 // Choices that only count while filming: changing them later means filming again.
 export const SHOOT_KEYS = ['viewport', 'typing', 'aspect'];
 
@@ -152,19 +179,20 @@ export function cleanBrief(b = {}) {
   if (/^[0-9a-f]{12}\.mp3$/.test(b.musicFile || '')) { out.musicFile = b.musicFile; out.musicName = text(b.musicName, 60); }
   for (const k of ['bgColor', 'bgColor2', 'fxColor']) if (HEX.test(b[k] || '')) out[k] = b[k].toLowerCase();
   if (FILE.test(b.bgImage || '')) out.bgImage = b.bgImage;
-  for (const k of ['captions', 'clicks', 'ask', 'follow', 'zoom', 'halo', 'clickFx', 'keyFx', 'keySound', 'setup', 'own', 'vm', 'remap']) if (typeof b[k] === 'boolean') out[k] = b[k];
+  for (const k of ['captions', 'clicks', 'ask', 'follow', 'zoom', 'halo', 'clickFx', 'keyFx', 'keySound', 'sounds', 'setup', 'own', 'vm', 'remap']) if (typeof b[k] === 'boolean') out[k] = b[k];
   return out;
 }
 
-// How many scenes fit, and how many words may be said over them.
-export const scenesFor = (sec) => (sec <= 20 ? 2 : sec <= 35 ? 3 : sec <= 75 ? 4 : sec <= 150 ? 6 : sec <= 240 ? 8 : 11);
-export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style === 'launch' ? 1.3 : style === 'tutorial' ? 2.1 : 2.3));
+// How many scenes fit: few, so that each one has the time to get somewhere, and how many words may be said over them.
+export const scenesFor = (sec, style) => (isShort({ style }) ? (sec <= 20 ? 2 : sec <= 45 ? 3 : 4) : sec <= 20 ? 2 : sec <= 50 ? 3 : sec <= 85 ? 4 : sec <= 130 ? 5 : sec <= 240 ? 6 : 8);
+export const wordsFor = (sec, style = 'professional') => Math.round(sec * (style === 'launch' ? 1.3 : style === 'tutorial' ? 2 : style === 'short' ? 2.6 : style === 'youtube' ? 2.35 : 2.15));
 
 // The road from an address to a film, in the words the app shows.
 // Who does what. Every job can have an AI of its own; left alone, each gets the best one that is connected.
 export const JOBS = [
   ['setup', 'Engineer', 'Reads the code, installs what is missing and gets the app running'],
   ['map', 'Guide', 'Labels the pages of the index and keeps the written site map up to date'],
+  ['muse', 'Head writer', 'Finds the idea worth watching, sharpens the words and judges the finished cut as a viewer'],
   ['direct', 'Director', 'Learns how the app is used, writes the storyboard and looks over the footage'],
   ['drive', 'Driver', 'Looks at the screen, plans a few steps ahead and uses the app'],
   ['write', 'Writer', 'Writes the narration, checks it against the footage and writes the title and description'],

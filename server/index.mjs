@@ -1,11 +1,11 @@
 // The studio's own small web server. It listens on this computer only and answers only the window it opened.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { JOBS, PRESETS, cleanBrief, sticky } from '../shared/options.js';
+import { JOBS, PRESETS, cleanBrief, recall, sticky } from '../shared/options.js';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { connections, crew } from './ai/llm.mjs';
 import * as openrouter from './ai/openrouter.mjs';
@@ -15,7 +15,7 @@ import * as edit from './edit.mjs';
 import { IMAGE_MOST, INBOX, SONG_MOST, adopt, assetsOf, keepFile, keepImage, keepSong, keepZip, pickFolder, pickProgram } from './files.mjs';
 import * as library from './library.mjs';
 import { piece } from './music.mjs';
-import { cleanKit, keepSheet, keepThumb, publish, sheet, thumbOf } from './publish.mjs';
+import { cleanKit, keepSheet, keepThumb, publish, sheet, thumbOf, unpublish } from './publish.mjs';
 import { announce, receive } from './render.mjs';
 import { parse } from './source.mjs';
 import { canStage, installed } from './stage.mjs';
@@ -53,11 +53,11 @@ const full = (p) => { const { tour, ...rest } = p, app = p.kind === 'app' ? p : 
 const shelf = (a) => ({ id: a.id, name: a.name, what: a.app?.tagline || a.app?.what || '', state: a.state, stage: a.stage, source: a.source, atlas: a.atlas, indexed: a.indexed, recipes: a.know?.flows.length || 0, videos: library.films(a).length, updated: a.updated });
 const account = async () => ({ ...(await connections()), brain: Settings.get('brain', {}) });
 
-on('GET', '/api/state', async () => ({ projects: Projects.list().filter((p) => p.kind !== 'app').map(card), apps: library.all().map(shelf), account: await account(), voice: await voice.status(), last: cleanBrief(Settings.get('last', {})), busy: studio.busy(), desk: canStage(), vm: await vm.status(), theme: Settings.get('theme', ''), update: update.status() }));
+on('GET', '/api/state', async () => ({ projects: Projects.list().filter((p) => p.kind !== 'app').map(card), apps: library.all().map(shelf), account: await account(), voice: await voice.status(), last: cleanBrief(recall(Settings.get('last', {}))), busy: studio.busy(), desk: canStage(), vm: await vm.status(), theme: Settings.get('theme', ''), update: update.status() }));
 on('POST', '/api/source', ({ b }) => parse(b.text));
 // Puts an app in the library and starts to index it. One that is there already is opened as it is.
 on('POST', '/api/apps', ({ b }) => { const source = parse(b.source), was = library.find(source), a = library.ensure(source, b.brief); if (!was && b.name) a.name = String(b.name).slice(0, 60); if (was && b.brief) a.brief = cleanBrief({ ...a.brief, ...b.brief }); Projects.save(a); if (b.index && a.state === 'draft') { if (studio.busy()) a.state = 'new'; else studio.go(a.id, 'read'); Projects.save(a); } return { ...full(a), known: !!was }; });
-on('POST', '/api/apps/:id/videos', ({ p }) => { const a = Projects.get(p.id); if (a.kind !== 'app') throw oops('No such app', 404); const s = library.starter(a), x = Projects.create({ ...s.more, source: a.source, brief: { ...cleanBrief(Settings.get('last', {})), ...Object.fromEntries(['context', 'docs', 'signin', 'audience', 'setup', 'own', 'vm'].map((k) => [k, s.brief[k]])) } }); if (x.brief.bg === 'image') x.brief.bg = 'auto'; x.name = a.name; x.state = 'draft'; if (a.atlas) { library.lend(a, 'wide', x); x.atlas = a.atlas; } if (a.know) x.know = structuredClone(a.know); Projects.save(x); return full(x); });
+on('POST', '/api/apps/:id/videos', ({ p }) => { const a = Projects.get(p.id); if (a.kind !== 'app') throw oops('No such app', 404); const s = library.starter(a), x = Projects.create({ ...s.more, source: a.source, brief: { ...cleanBrief(recall(Settings.get('last', {}))), ...Object.fromEntries(['context', 'docs', 'signin', 'audience', 'setup', 'own', 'vm'].map((k) => [k, s.brief[k]])) } }); if (x.brief.bg === 'image') x.brief.bg = 'auto'; x.name = a.name; x.state = 'draft'; if (a.atlas) { library.lend(a, 'wide', x); x.atlas = a.atlas; } if (a.know) x.know = structuredClone(a.know); Projects.save(x); return full(x); });
 on('POST', '/api/projects/:id/enough', ({ p }) => { studio.enough(p.id); });
 on('POST', '/api/projects', ({ b }) => { const p = Projects.create({ source: parse(b.source), brief: b.brief }); adopt(p.id, p.brief); if (b.name) p.name = String(b.name).slice(0, 60); if (b.draft) p.state = 'draft'; Projects.save(p); if (!b.draft) { Settings.set('last', sticky(p.brief)); if (!studio.busy()) studio.go(p.id, 'read'); } return full(p); });
 const DOC_MOST = 40e6;
@@ -74,14 +74,21 @@ on('POST', '/api/program', async () => { const path = await pickProgram(); if (p
 // The Windows feature behind the virtual machine. Windows asks for permission itself.
 on('POST', '/api/vm/on', () => vm.enable());
 on('GET', '/api/projects/:id', ({ p }) => full(Projects.get(p.id)));
-// Films keep their own copy of what they need, so an app can leave the library without them.
-on('DELETE', '/api/projects/:id', async ({ p }) => { await studio.stop(p.id); studio.forget(p.id); Projects.remove(p.id); });
+// Films keep their own copy of what they need, so an app can leave the library without them. The finished MP4 stays in the
+// Videos folder unless the person says it goes too, and one that another version still points at always stays.
+on('DELETE', '/api/projects/:id', async ({ p, u }) => {
+  const x = Projects.get(p.id), all = [...(x.kind === 'app' && u.searchParams.has('videos') ? library.films(x) : []), x];
+  for (const y of all) {
+    await studio.stop(y.id).catch((e) => console.error(e)); studio.forget(y.id); Projects.remove(y.id);
+    if (u.searchParams.has('film') && y.film?.file && !Projects.list().some((z) => z.film?.file === y.film.file)) { unpublish(y); for (const f of [y.film.file, y.film.file.replace(/\.mp4$/, '.srt')]) rmSync(f, { force: true }); }
+  }
+});
 on('POST', '/api/projects/:id/go', async ({ p, b }) => {
   const x = Projects.get(p.id); if (studio.busy()) throw oops('Another film is being made. Wait for it, or stop it first.', 409);
   if (b.ready) await studio.ready(p.id);
   if (b.run) x.app.run = cleanRun(b.run);
   if (Array.isArray(b.scenes)) studio.board(p.id, b.scenes);
-  if (b.front) x.front = true; if (x.state === 'draft' && x.kind !== 'app') Settings.set('last', sticky(x.brief)); if (b.remap) x.brief.remap = true; if (b.deep) x.brief.deep = true;
+  if (b.idea !== undefined) studio.choose(p.id, b.idea); if (b.front) x.front = true; if (x.state === 'draft' && x.kind !== 'app') Settings.set('last', sticky(x.brief)); if (b.remap) x.brief.remap = true; if (b.deep) x.brief.deep = true;
   return full(studio.go(p.id, b.from));
 });
 on('POST', '/api/projects/:id/stop', async ({ p }) => { await studio.stop(p.id); return full(Projects.get(p.id)); });
@@ -92,7 +99,7 @@ on('POST', '/api/projects/:id/hand', async ({ p, b }) => { await studio.hand(p.i
 const idle = (id) => { if (studio.busy() === id) throw oops('Wait until this step is done.', 409); return Projects.get(id); };
 on('POST', '/api/projects/:id/undo', ({ p, b }) => { idle(p.id); return full(edit.undo(p.id, !!b.redo)); });
 on('PUT', '/api/projects/:id/name', ({ p, b }) => { const x = Projects.get(p.id), name = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!name) throw oops('A video needs a name.'); x.name = name; x.named = true; return full(Projects.save(x)); });
-on('POST', '/api/projects/:id/copy', async ({ p, b }) => { idle(p.id); if (b.preset && !Object.hasOwn(PRESETS, b.preset)) throw oops('There is no such platform.'); const n = await edit.copy(p.id, { preset: b.preset, again: !!b.again, name: b.name }); if (n.state === 'stopped' && !studio.busy()) studio.go(n.id, 'voice'); return full(n); });
+on('POST', '/api/projects/:id/copy', async ({ p, b }) => { idle(p.id); if (b.preset && !Object.hasOwn(PRESETS, b.preset)) throw oops('There is no such platform.'); const n = await edit.copy(p.id, { preset: b.preset, again: !!b.again, name: b.name }); if (n.state === 'stopped' && !studio.busy()) studio.go(n.id); return full(n); });
 // A line comes, goes or gets new words from the AI. at: "scene.line".
 on('POST', '/api/projects/:id/line', async ({ p, b }) => {
   const x = idle(p.id); if (!x.script) throw oops('There is no script yet.');

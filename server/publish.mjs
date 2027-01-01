@@ -23,7 +23,7 @@ export function keepThumb(p, jpg) { const f = beside(p, '.jpg'); if (!f || !exis
 
 export async function publish(p, { signal, base, token, again }) {
   const of = wordsOf(p); if (again || !p.kit || (p.kit.of !== of && !p.kit.mine)) {
-    const live = p.scenes.map((s, i) => [s, p.script.scenes[i]]).filter(([s, w]) => !s.off && s.take && w), r = await director.publish({ app: p.app, brief: p.brief, source: p.source, script: { ...p.script, scenes: live.map((x) => x[1]) }, signal });
+    const live = p.scenes.map((s, i) => [s, p.script.scenes[i]]).filter(([s, w]) => !s.off && s.take && w), r = await director.publish({ app: p.app, brief: p.brief, source: p.source, idea: p.idea, script: { ...p.script, scenes: live.map((x) => x[1]) }, signal });
     p.kit = { ...cleanKit({ ...r, title: r.titles[0], thumb: { text: r.thumb, scene: live[Math.min(r.scene, live.length) - 1]?.[0].id } }), titles: r.titles, of };
   }
   if (!p.film) return; keepSheet(p); const jpg = await poster(p, p.kit.thumb, { base, token }); signal?.throwIfAborted(); keepThumb(p, jpg);

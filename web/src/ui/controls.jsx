@@ -2,7 +2,7 @@
 // b is the brief, put(patch) changes it, id is the project the pictures belong to (none while the video is being set up).
 import { useEffect, useId, useRef, useState } from 'react';
 import { Pause, Play, Upload } from 'lucide-react';
-import { ASPECTS, BACKDROPS, CAPTION_SPOTS, CAPTION_STYLES, CLICK_STYLES, CURSORS, FRAMES, LENGTH, MUSIC, PRESETS, QUALITIES, RATES, SCALE_NAMES, STYLES, TRANSITIONS, TYPING, VIEWPORTS, frameSize, matches, presetOf } from '../../../shared/options.js';
+import { ASPECTS, BACKDROPS, CAPTION_SPOTS, CAPTION_STYLES, CLICK_STYLES, CURSORS, FRAMES, LENGTH, MUSIC, PRESETS, QUALITIES, RATES, SCALE_NAMES, STYLES, TRANSITIONS, TYPING, VIEWPORTS, frameSize, matches, presetOf, styled, tuneOf } from '../../../shared/options.js';
 import { assetUrl, go, upload } from '../lib/api.js';
 import { Btn, Cards, Chip, Color, Group, Notice, Range, Seg, Select, Switch } from './kit.jsx';
 
@@ -20,16 +20,17 @@ function usePicture(id, done) {
 }
 
 // ---------- What the video is about ----------
-export const TonePanel = ({ b, put }) => <Group title="Tone" note="The narrator's voice and the pace of the cut"><Cards label="Tone" value={b.style} onChange={(v) => put({ style: v })} options={pairs(STYLES)} /></Group>;
+export const TonePanel = ({ b, put }) => <Group title="Tone" note="The narrator's voice and the pace of the cut"><Cards label="Tone" value={b.style} onChange={(v) => put(styled(v, b))} options={pairs(STYLES)} /></Group>;
 // What plays under the narrator. A piece can be heard here before it is in the video.
-const FEEL = { none: 'Only the narrator', calm: 'Slow and warm', focus: 'Easy, with a soft beat', bright: 'Light and friendly', drive: 'Fast, for launches', own: 'MP3, WAV, M4A' };
-export function MusicPanel({ b, put, id }) {
-  const input = useRef(null), sound = useRef(null), [busy, setBusy] = useState(false), [on, setOn] = useState(false), has = b.music !== 'none', src = b.music === 'own' ? assetUrl(id, b.musicFile) : `/media/music/${b.music}`;
+const FEEL = { auto: 'Picked with the idea', none: 'Only the narrator', calm: 'Slow and warm', focus: 'Easy, with a soft beat', bright: 'Light and friendly', drive: 'Fast, for launches', own: 'MP3, WAV, M4A' };
+export function MusicPanel({ b, put, id, idea }) {
+  const input = useRef(null), sound = useRef(null), [busy, setBusy] = useState(false), [on, setOn] = useState(false), has = b.music !== 'none', src = b.music === 'own' ? assetUrl(id, b.musicFile) : `/media/music/${tuneOf(b, idea)}`;
   const quiet = () => { sound.current?.pause(); sound.current = null; setOn(false); }; useEffect(() => quiet, [src]);
   const hear = () => { if (on) return quiet(); const a = new Audio(src); sound.current = a; a.volume = Math.min(1, 0.2 + b.musicVol / 125); a.onended = quiet; setOn(true); a.play().catch(() => { if (sound.current === a) quiet(); }); };
   const give = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; setBusy(true); const r = await go(() => upload(`/api/projects/${id}/music?name=${encodeURIComponent(f.name)}`, f)); setBusy(false); if (r) put({ music: 'own', musicFile: r.file, musicName: r.name }); };
-  return <Group title="Music" note="Gets quieter by itself while the narrator speaks">
+  return <Group title="Music and sound" note="Gets quieter by itself while the narrator speaks">
     <Cards label="Music" value={b.music} onChange={(v) => (v === 'own' && !b.musicFile ? input.current.click() : put({ music: v }))} options={Object.entries(MUSIC).map(([k, name]) => [k, name, k === 'own' && b.musicName ? b.musicName : FEEL[k]])} />
+    <Switch on={b.sounds} onChange={(v) => put({ sounds: v })} note="For titles, big words, and the moment it works">Sound effects</Switch>
     <input ref={input} type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac" hidden onChange={give} tabIndex={-1} />
     {busy && <p className="dim" role="status">Reading your file…</p>}
     {has && <><Range label="Loudness" value={b.musicVol} onChange={(v) => put({ musicVol: v })} min={5} step={5} marks={(v) => (v < 30 ? 'Quiet' : v < 65 ? 'Balanced' : 'Loud')} /><div className="acts"><Btn size="sm" aria-pressed={on} onClick={hear}>{on ? <Pause size={13} /> : <Play size={13} />}{on ? 'Stop' : 'Listen'}</Btn>{b.music === 'own' && <Btn size="sm" busy={busy} onClick={() => input.current.click()}><Upload size={13} />Another file</Btn>}</div>{b.music === 'own' && <p className="dim">Make sure you may use this music where the video goes. The built-in pieces are free to use.</p>}</>}
@@ -41,7 +42,7 @@ export function FormatPanel({ b, put, filmed }) {
   const shape = (v) => put({ aspect: v, ...(pre?.aspect && pre.aspect !== v ? { preset: 'custom' } : {}) });
   return <>
     <Group title="Platform" note="Sets shape, size, frame rate and length in one go">
-      <Cards label="Platform" className="presets" value={b.preset} onChange={(k) => put(presetOf(k))} options={pairs(PRESETS)} art={(k) => <Shape aspect={PRESETS[k].aspect} />} />
+      <Cards label="Platform" className="presets" value={b.preset} onChange={(k) => put(presetOf(k, b))} options={pairs(PRESETS)} art={(k) => <Shape aspect={PRESETS[k].aspect} />} />
     </Group>
     <Group title="Format" note="Change any value by hand" aside={<Chip>{W} × {H}{pre?.aspect && !matches(b) ? ', changed' : ''}</Chip>}>
       <Row label="Aspect ratio"><Seg label="Aspect ratio" value={b.aspect} onChange={shape} options={Object.keys(ASPECTS).map((k) => [k, k])} /></Row>

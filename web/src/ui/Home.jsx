@@ -2,22 +2,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, ArrowRight, Film as FilmIcon, FolderOpen, FolderUp, Github, Globe, Plus, Search, Settings2, Trash2, TriangleAlert } from 'lucide-react';
 import { PRESETS, STAGES } from '../../../shared/options.js';
-import { ago, call, canThink, clock, go, openFilm, refresh, set, toast, upload, useStore } from '../lib/api.js';
-import { Btn, Chip, IconBtn, Mark, Notice, Spinner, Switch } from './kit.jsx';
+import { ago, call, canThink, clock, go, openFilm, set, toast, upload, useStore } from '../lib/api.js';
+import { Btn, Chip, Mark, Notice, Spinner, Switch } from './kit.jsx';
+import { remove } from './Remove.jsx';
 import { UpdateButton } from './Update.jsx';
 import { VmSwitch } from './Vm.jsx';
 import { Theme } from './Workspace.jsx';
 
 const FOUND = { repo: [Github, 'Repo'], folder: [FolderOpen, 'Project folder'], url: [Globe, 'Web app'], program: [AppWindow, 'Windows program'] };
 export default function Home() {
-  const projects = useStore((s) => s.projects), apps = useStore((s) => s.apps), account = useStore((s) => s.account), voice = useStore((s) => s.voice), missing = [!canThink(account) && 'an AI', !voice?.ready && 'a narrator'].filter(Boolean);
+  const projects = useStore((s) => s.projects), apps = useStore((s) => s.apps), account = useStore((s) => s.account), voice = useStore((s) => s.voice), missing = [!canThink(account) && 'an AI', !voice?.ready && 'a narrator'].filter(Boolean), [picked, setPicked] = useState(null), chosen = projects.filter((p) => picked?.includes(p.id));
   return <div className="start"><header className="bar-t"><Mark size={18} /><h1>ShowcaseAI</h1><span className="sp" /><UpdateButton /><Theme /><Btn onClick={() => set({ sheet: 'setup' })}><Settings2 size={14} />Settings</Btn></header>
     <main id="main" tabIndex={-1}><Open />
       <div className="recent"><section aria-label="Library"><header><h2>Library</h2><span className="dim">{apps.length || ''}</span></header>
         {missing.length > 0 && <Notice kind="warn" icon={<TriangleAlert size={15} />} action={<Btn size="sm" onClick={() => set({ sheet: 'setup' })}>Open settings</Btn>}>Connect {missing.join(' and ')} before the first film.</Notice>}
         {apps.length ? <ul>{apps.map((a) => <App key={a.id} a={a} />)}</ul> : <p className="dim none">Every app you add is kept here with an index of its screens, buttons and tasks. Add it once, then make as many videos of it as you like.</p>}</section>
-        <section aria-label="Videos"><header><h2>Videos</h2><span className="dim">{projects.length || ''}</span></header>
-        {projects.length ? <ul>{projects.map((p) => <Row key={p.id} p={p} />)}</ul> : <p className="dim none">Videos are kept here with their footage and script, so you can pick any of them up again.</p>}</section></div></main></div>;
+        <section aria-label="Videos"><header><h2>Videos</h2><span className="dim">{projects.length || ''}</span><span className="sp" />{projects.length > 1 && (picked ? <><Btn size="sm" onClick={() => setPicked(chosen.length === projects.length ? [] : projects.map((p) => p.id))}>{chosen.length === projects.length ? 'Select none' : 'Select all'}</Btn><Btn size="sm" kind="danger" disabled={!chosen.length} onClick={() => remove(...chosen)}><Trash2 size={13} />Delete {chosen.length || ''}</Btn><Btn size="sm" onClick={() => setPicked(null)}>Done</Btn></> : <Btn size="sm" onClick={() => setPicked([])}>Select</Btn>)}</header>
+        {projects.length ? <ul>{projects.map((p) => <Row key={p.id} p={p} on={!!picked?.includes(p.id)} mark={picked && (() => setPicked((x) => (x.includes(p.id) ? x.filter((i) => i !== p.id) : [...x, p.id])))} />)}</ul> : <p className="dim none">Videos are kept here with their footage and script, so you can pick any of them up again.</p>}</section></div></main></div>;
 }
 function Open() {
   const [text, setText] = useState(''), [src, setSrc] = useState(null), [busy, setBusy] = useState(''), [err, setErr] = useState(''), [name, setName] = useState(''), field = useRef(null), zip = useRef(null), thinks = canThink(useStore((s) => s.account)), desk = useStore((s) => s.desk), [over, setOver] = useState(false), [first, setFirst] = useState(false), [vm, setVm] = useState(false);
@@ -49,12 +50,10 @@ const some = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 // An app in the library: what is known about it, and a video of it in one click.
 function App({ a }) {
   const Icon = FOUND[a.source?.kind]?.[0] || AppWindow, known = a.atlas ? [some(a.atlas.screens, 'screen'), some(a.atlas.controls, 'control'), a.recipes > 0 && some(a.recipes, 'recipe'), a.videos > 0 && some(a.videos, 'video')].filter(Boolean).join(', ') : FOUND[a.source?.kind]?.[1], state = a.state === 'done' ? (a.atlas?.full ? '' : 'Partly indexed') : a.state === 'working' ? 'Indexing…' : a.state === 'draft' ? 'Not indexed' : SAYS[a.state];
-  return <li><button type="button" className="row-o" onClick={() => openFilm(a.id)} aria-label={`Open ${a.name}, ${known}`}><span className="row-c">{a.atlas?.home ? <img src={`/media/${a.id}/map/${a.atlas.home}.jpg?${a.atlas.at}`} alt="" loading="lazy" /> : <Icon size={18} aria-hidden="true" />}</span><span className="row-t"><b>{a.name}</b><small>{known}</small></span>{state && <Chip kind={TONE[a.state] || ''}>{state}</Chip>}{a.indexed && <small className="row-a">{ago(a.indexed)}</small>}</button><Btn size="sm" disabled={!a.atlas || a.state === 'working'} aria-label={`New video of ${a.name}`} onClick={() => newVideo(a)}><Plus size={13} />Video</Btn></li>;
+  return <li><button type="button" className="row-o" onClick={() => openFilm(a.id)} aria-label={`Open ${a.name}, ${known}`}><span className="row-c">{a.atlas?.home ? <img src={`/media/${a.id}/map/${a.atlas.home}.jpg?${a.atlas.at}`} alt="" loading="lazy" /> : <Icon size={18} aria-hidden="true" />}</span><span className="row-t"><b>{a.name}</b><small>{known}</small></span>{state && <Chip kind={TONE[a.state] || ''}>{state}</Chip>}{a.indexed && <small className="row-a">{ago(a.indexed)}</small>}</button><Btn size="sm" disabled={!a.atlas || a.state === 'working'} aria-label={`New video of ${a.name}`} onClick={() => newVideo(a)}><Plus size={13} />Video</Btn><Btn size="sm" aria-label={`Delete ${a.name}`} onClick={() => remove(a)}><Trash2 size={13} />Delete</Btn></li>;
 }
 const SAYS = { working: 'Working', ask: 'Needs you', failed: 'Needs a look', stopped: 'Paused', new: 'Queued', draft: 'Not started' }, TONE = { working: 'live', ask: 'warn', failed: 'bad', done: 'ok' };
-function Row({ p }) {
-  const [sure, setSure] = useState(false), stage = STAGES.find(([k]) => k === p.stage)?.[1], state = p.state === 'done' ? (p.film ? clock(p.film.dur) : 'Ready to render') : p.state === 'working' ? `${stage}…` : SAYS[p.state], Icon = FOUND[p.source?.kind]?.[0] || FilmIcon;
-  useEffect(() => { if (sure) { const t = setTimeout(() => setSure(false), 3500); return () => clearTimeout(t); } }, [sure]);
-  const remove = async () => { if (!sure) return setSure(true); await go(() => call(`/api/projects/${p.id}`, 'DELETE')); go(refresh); };
-  return <li><button type="button" className="row-o" onClick={() => openFilm(p.id)} aria-label={`Open ${p.name}, ${state}`}><span className="row-c">{p.cover ? <img src={`/media/${p.id}/cover?t=${p.updated}`} alt="" loading="lazy" /> : <Icon size={18} aria-hidden="true" />}</span><span className="row-t"><b>{p.name}</b><small>{PRESETS[p.brief?.preset]?.name || 'Custom'}, {FOUND[p.source?.kind]?.[1] || 'App'}</small></span><Chip kind={TONE[p.state] || ''}>{state}</Chip><small className="row-a">{ago(p.updated)}</small></button>{sure ? <Btn kind="danger" size="sm" onClick={remove}>Delete for good</Btn> : <IconBtn label={`Delete ${p.name}`} onClick={remove}><Trash2 size={14} /></IconBtn>}</li>;
+function Row({ p, on, mark }) {
+  const stage = STAGES.find(([k]) => k === p.stage)?.[1], state = p.state === 'done' ? (p.film ? clock(p.film.dur) : 'Ready to render') : p.state === 'working' ? `${stage}…` : SAYS[p.state], Icon = FOUND[p.source?.kind]?.[0] || FilmIcon;
+  return <li>{mark && <label className="check"><input type="checkbox" checked={on} onChange={mark} aria-label={`Select ${p.name}`} /></label>}<button type="button" className="row-o" onClick={() => (mark ? mark() : openFilm(p.id))} aria-label={mark ? `Select ${p.name}, ${state}` : `Open ${p.name}, ${state}`}><span className="row-c">{p.cover ? <img src={`/media/${p.id}/cover?t=${p.updated}`} alt="" loading="lazy" /> : <Icon size={18} aria-hidden="true" />}</span><span className="row-t"><b>{p.name}</b><small>{PRESETS[p.brief?.preset]?.name || 'Custom'}, {FOUND[p.source?.kind]?.[1] || 'App'}</small></span><Chip kind={TONE[p.state] || ''}>{state}</Chip><small className="row-a">{ago(p.updated)}</small></button>{!mark && <Btn size="sm" aria-label={`Delete ${p.name}`} onClick={() => remove(p)}><Trash2 size={13} />Delete</Btn>}</li>;
 }

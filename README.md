@@ -56,6 +56,18 @@ Give it a GitHub repo, a project folder, a .zip, a web address or an **.exe**. Y
 
 <br>
 
+## It looks for the film in your app
+
+A tour of the menus is not a video anybody finishes. Before anything is planned, a head writer looks for what is odd, satisfying or hard to believe in your app, and writes **five different ideas** for it: a riddle, a bet, a sceptic who tries it, somebody who needs it done tonight.
+
+- **A viewer who is hard to please picks one.** Every idea gets marks and the moment where that viewer would leave. You see them all, and one click tells the story another way.
+- **It opens in the middle.** The first seconds are the strongest pictures of the film under a question, and the last scene answers it.
+- **It has timing.** Clicks can wait for the word they answer. A long wait is shown whole, but fast. Big words land where they matter, with sound effects and music that goes quiet before the moment it works.
+- **It watches itself.** The finished cut is watched as a stranger would, second by second. Dull lines are written again, and a change that makes it worse is taken back.
+- **It stays true.** A number nobody can see on screen is thrown out, and nothing is said to have worked when it was not filmed.
+
+<br>
+
 ## Change the plan before it is filmed
 
 <img src="docs/promo/story.webp" alt="The storyboard: every click is marked on the screen it happens on, and listed on the right where it can be changed." width="100%">
@@ -71,13 +83,16 @@ Give it a GitHub repo, a project folder, a .zip, a web address or an **.exe**. Y
 - **Rewrite any line,** yourself or with the AI. Add lines, take them out, leave a pause. Only what changed is spoken again, and the film retimes itself.
 - **Undo and redo** every change to the cut.
 - **Put music under it.** Four built-in pieces that are free to use, or a file of your own. It gets quieter by itself while the narrator speaks.
-- **Point the camera.** Pick what is shown up close during a line, or leave it to the automatic camera.
+- **Nothing leaves the screen.** The automatic camera only takes a close-up that cuts no word and keeps the pointer in view. Buttons, figures and pop-ups that matter come forward out of the window, large, at the moment they are named or pressed. You can also pick what is shown up close during a line.
+- **Text that moves.** Titles spring up letter by letter, captions jump in as they are spoken, and the words that matter land large and get underlined.
 - **Take an action out,** move a scene, or record one scene again with a note.
-- **It checks its own footage.** A scene that ends on an error or misses its point is recorded once more before the script is written.
+- **It checks its own footage.** Each scene is looked at right after it is recorded, and one that ends on an error or misses its point is recorded once more.
 - **No filler.** The script is written after recording, from what was really on screen, and every line is checked against it.
 - **Length is an aim.** Ask for 60 seconds and you get about 60, not a story cut off mid-sentence.
 - **Ready to upload:** an MP4 in up to 4K, subtitles, a thumbnail, and a title, description, tags and chapters to paste.
-- **One video, every shape.** Turn a finished video into a vertical, square or shorter one without starting over.
+- **Shorts that are made as Shorts.** Pick YouTube Short, Instagram Reel or TikTok and you get a different kind of film: one surprise, no title card, the app filling the phone, a new picture every second or two, large words in the middle, and an ending that runs back into the beginning.
+- **One video, every shape.** Turn a finished video into a square or wide one from the same footage, or into a Short with an idea and scenes of its own.
+- **Delete what you don't need.** Every app and video has a Delete button, with the choice to keep or remove the finished MP4.
 
 <br>
 
