@@ -3,17 +3,19 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULTS, PRESETS, STAGES, STYLES, TYPING, viewportOf } from '../shared/options.js';
+import { DEFAULTS, PRESETS, SCENES_MOST, STAGES, STYLES, TYPING, viewportOf } from '../shared/options.js';
 import { timeline } from '../shared/timeline.js';
 import { sees } from './ai/llm.mjs';
 import * as maps from './atlas.mjs';
 import { Camera } from './camera.mjs';
 import * as director from './director.mjs';
+import { greet } from './talk.mjs';
 import { TOLD, forget as unhistory, spoken } from './edit.mjs';
 import { ingest, links } from './docs.mjs';
 import { pictures, texts } from './files.mjs';
 import * as muse from './muse.mjs';
 import { publish } from './publish.mjs';
+import { directions, rehearse, rehearseAll, steps as presses, useOn, wayTo } from './rehearse.mjs';
 import { find, linesOf, pause, sameScreen, wordsOf } from './recorder.mjs';
 import { render, stills } from './render.mjs';
 import * as library from './library.mjs';
@@ -161,6 +163,8 @@ async function ails(p, cam) {
   const s = stages.get(p.id), said = await cam.ill?.() || ''; let l = await cam.look(); for (let i = 0; i < 6 && !linesOf(l).length; i++) { await cam.settle(1500, 900); l = await cam.look(); }
   const text = wordsOf(l).join('\n'), tail = s.room?.tail || '', lost = missing(`${said}\n${text}`), small = linesOf(l).length < 15;
   const why = said ? 'The app shows an error instead of its page.' : lost.js.length || lost.py.length ? 'The app says that a package is missing.' : small && /internal server error|application error|traceback \(most recent|unhandled runtime error|\b50[0234]\b.{0,30}error|cannot (get|read prop)|compiled with problems|failed to compile/i.test(text) ? 'The app shows an error instead of its page.' : !linesOf(l).length ? 'The app opens an empty page.' : '';
+  // The page is there, but nothing behind it answers: only the interface was started, or its server is another one.
+  if (!why && p.source.kind !== 'url') { await cam.ready?.(); const deaf = cam.deaf?.() || []; if (deaf.length) return Object.assign(new Error('The interface runs, but its own back end does not answer, so search, lists and everything else that needs it stays empty.'), { half: true, tail: `The page asked its own server and got no answer:\n${deaf.join('\n')}\nThe command that runs now: ${p.app.run.start}${p.app.run.cwd ? ` in ${p.app.run.cwd}` : ''}\n${tail.slice(-2500)}` }); }
   return why ? Object.assign(new Error(why), { tail: `${said}\n${text.slice(0, 1500)}\n${cam.errors.slice(-5).join('\n')}\n${tail.slice(-3000)}`.trim(), soft: !said && !small }) : null;
 }
 // Closes the app but keeps the place it runs in, with everything that is installed there.
@@ -170,11 +174,14 @@ const TRIES = 14, ASKS = 6;
 // is asked, and hears what was tried before. Missing packages and tools are simply installed. The person said yes to
 // running this app once, and mending it is part of that, so they are not asked again.
 async function start(p, signal) {
-  let cam, asked = 0; const did = new Set(), past = [], code = ['repo', 'folder'].includes(p.source.kind), dir = join(dirOf(p.id), 'room', 'code'), page = code && !isDesk(p);
+  let cam, asked = 0; const did = new Set(), past = [], code = ['repo', 'folder'].includes(p.source.kind), dir = join(dirOf(p.id), 'room', 'code'), page = () => code && !isDesk(p); let half = null, halves = 0;
   if (code && !p.app.run.install) p.app.run = complete(dir, p.app.run).run;
   for (let tries = 1; ; tries++) {
-    let e; try { cam = await open(p, signal); e = page ? await ails(p, cam) : null; if (!e) break; } catch (x) { e = x; }
-    signal.throwIfAborted(); if (e.soft && !missing(e.tail).js.length) break;
+    let e; try { cam = await open(p, signal); e = page() ? await ails(p, cam) : null; if (!e) break; } catch (x) { e = x; }
+    signal.throwIfAborted();
+    // Better half an app than none: when its back end can't be started either, the film is made of what does work, and that is said.
+    if (e.half) { half ||= { run: structuredClone(p.app.run), ui: p.app.ui }; if (++halves > 2) { lacking(p); break; } } else if (half && halves > 0 && (asked >= 4 || tries >= 9)) { Object.assign(p.app, half); await halt(p.id); say(p, 'That did not work either. Going back to what ran before', 'fix'); cam = await open(p, signal); lacking(p); break; }
+    if (e.soft && !missing(e.tail).js.length) break;
     if (!code || ['no_stage', 'no_vm', 'vm_busy'].includes(e.code) || (!e.tail && !/port|stopped|did not finish|never/i.test(e.message))) { await closeStage(p.id); throw e; }
     if (past.length) past.at(-1).end = `${e.message} ${String(e.tail || '').trim().split('\n').slice(-6).join(' / ').slice(0, 500)}`; console.error(`start ${tries}:`, e.message, String(e.tail || '').slice(-600)); await halt(p.id);
     if (stages.get(p.id)?.vm?.over) { await closeStage(p.id); throw e; } if (tries >= TRIES) { await closeStage(p.id); throw unready(p, e, past); }
@@ -184,7 +191,7 @@ async function start(p, signal) {
       if (c.tools) await stages.get(p.id).room.equip(c.tools, { cwd: r.cwd, signal }).catch((x) => { signal.throwIfAborted(); say(p, `${x.message}`, 'bad'); }); continue;
     }
     if (asked >= ASKS) { await closeStage(p.id); throw unready(p, e, past); } asked++; say(p, `${e.message} Working out why`, 'bad');
-    const f = await director.fixRun({ run: r, error: e.message, tail: String(e.tail || '').slice(-5000), digest: digest(dir), past, signal });
+    const f = await director.fixRun({ run: r, error: e.message, tail: String(e.tail || '').slice(-5000), digest: digest(dir), past, signal }); if (f.ui) p.app.ui = f.ui;
     if (f.hopeless && past.some((x) => x.no)) { await closeStage(p.id); throw unready(p, Object.assign(new Error(f.why), { tail: e.tail }), past); }
     p.app.run = { ...complete(dir, f.run).run, also: [...(r.also || []), ...f.also.filter((x) => !(r.also || []).some((y) => y.command === x.command && y.cwd === x.cwd))] }; p.app.why = f.why; say(p, f.why, 'fix'); past.push({ why: f.why, did: JSON.stringify({ ...f.run, also: f.also }).slice(0, 700), end: '', no: f.hopeless });
   }
@@ -196,6 +203,7 @@ async function start(p, signal) {
   if (cam.native && !cam.isFront) { cam.blank = (await cam.stage.ask('state')).blank; await forth(p, cam); if (shy(p, cam)) return shy(p, cam); }
   first = await enter(p, cam, first, signal); p.home = first.url;
 }
+const lacking = (p) => say(p, `${p.name} runs without its back end, so whatever needs it, such as a search, stays empty. If you have it installed on this computer, add the installed program to the library instead of its code`, 'bad');
 const unready = (p, e, past) => Object.assign(new Error(`${p.name} would not start. ${e.message.replace(/\.?$/, '.')} ${past.length ? `${past.length} ${past.length === 1 ? 'way' : 'ways'} to fix it did not help: ${past.slice(-3).map((x) => x.why.replace(/\.$/, '')).join('; ')}.` : ''}`.trim()), { code: 'no_start', tail: e.tail });
 // What stands between a visitor and the app: a sign-in, a cookie banner, a welcome tour. None of it is footage.
 async function enter(p, cam, look, signal) {
@@ -235,7 +243,7 @@ async function explore(p, signal) {
       scout: async ({ screen: at, look, atlas: a, picture }) => { note(p, `Asking the AI what else ${at.name} can do`); const r = await director.scout({ app: p.app, brief: p.brief, name: p.name, look, known: maps.index(a, 6000), tried: at.uses.filter((u) => u.done && !u.skip).map((u) => u.on).slice(0, 60).join(', '), picture: picture && (await sees('map')) ? picture : null, signal }).catch((e) => { signal.throwIfAborted(); console.error('scout:', e.message); return null; }); if (r && r.refs.length + r.keys.length) say(p, `The AI suggested ${many(r.refs.length + r.keys.length, 'thing')} to try on ${at.name}`, 'know'); return r; },
       reopen: async () => { say(p, 'That closed the program. Opening it again', 'bad'); await halt(p.id); cam = await open(p, signal); await enter(p, cam, await cam.look(), signal); return cam; }, enough: () => !!job?.enough,
       onTry: (s, u, n, left) => note(p, `Trying ${u.on} on ${s.name}, ${left} to go`, n / (n + left)), onCheck: (s, i, of) => { checked = i + 1; note(p, `Checking ${s.name}`, i / of); },
-      onFind: (s, l, other, jpg) => { shoot(s, jpg); if (!check || !other) say(p, `${s.kind === 'page' ? s.name : `${s.name} (${s.kind})`}`, 'found'); else say(p, `${s.name} has changed`, 'found'); tell('atlas', { id: p.id, n: atlas.screens.length }); }, onSave: (a) => { library.keep(app, size, a); if (film) chart(p, a); } });
+      onFind: (s, l, other, jpg, again) => { shoot(s, jpg || undefined); if (again) { /* only a better picture of it */ } else if (!check || !other) say(p, `${s.kind === 'page' ? s.name : `${s.name} (${s.kind})`}`, 'found'); else say(p, `${s.name} has changed`, 'found'); tell('atlas', { id: p.id, n: atlas.screens.length }); }, onSave: (a) => { library.keep(app, size, a); if (film) chart(p, a); } });
     // Next to nothing was found. Going on would make a film about nothing, so this is where it is said.
     if (!maps.alive(atlas, cam.native)) { if (cam.native && !p.front && !p.brief.vm) { p.still = true; library.drop(app, size); drawn.delete(p.id); return { what: 'front', why: 'still' }; } library.keep(app, size, { ...atlas, full: false }); throw Object.assign(new Error(`${p.name} opened, but nothing in it reacted: ${many(found.tried, 'control')} and ${many(found.asked, 'idea')} of the AI were tried${cam.native ? `, ${p.brief.vm ? 'in the virtual machine' : 'on the screen'} with a real mouse and keyboard` : ''}. No video is made of that. Set it up by hand first with "Set it up myself", so it starts on a screen with something on it, or say in the notes how it is used.`), { code: 'nothing' }); }
     const { screens, controls } = maps.count(atlas), stopped = !atlas.full ? '. The rest is for another time' : '';
@@ -277,19 +285,20 @@ async function learn(p, atlas, signal) {
 }
 
 // ---------- Plan ----------
-const ROOM = 16000;
+const ROOM = 30000;
 async function plan(p, signal) {
   const drew = pictures(p.id, p.brief), images = drew.length && (await sees()) ? drew : [], given = texts(p.id, p.brief.files);
   if (drew.length && !images.length) say(p, 'The AI that plans cannot look at pictures, so it goes by the words of your instructions', 'know');
   // A small app is read whole. Of a big one the AI reads one line per screen, picks what this film needs, and gets that in full.
   // The pages the person picked are always among them. One is found by its name when the index was made anew since.
   const atlas = atlasOf(p), all = atlas?.screens || []; for (const s of p.brief.outline || []) if (s.page) { const t = all.find((x) => x.id === s.page.id && (!s.page.name || x.name === s.page.name)) || all.find((x) => x.name === s.page.name); if (t) s.page = { id: t.id, name: t.name }; else delete s.page; }
-  let ids = []; if (atlas && !maps.write(atlas, ROOM)) { say(p, 'Picking the screens this video needs'); ids = await director.choose({ app: p.app, brief: p.brief, given, know: p.know, index: maps.index(atlas), ids: atlas.screens.map((s) => s.id), signal }); ids = [...new Set([...(p.brief.outline || []).map((s) => s.page?.id).filter(Boolean), ...ids])]; }
+  for (const s of p.brief.outline || []) for (const m of s.moves || []) if (m.at && !all.some((x) => x.id === m.at && (!m.on || useOn(x, m.on)))) { const t = m.on && all.find((x) => useOn(x, m.on)); if (t) m.at = t.id; else delete m.at; }
+  let ids = []; if (atlas && !maps.write(atlas, ROOM)) { say(p, 'Picking the screens this video needs'); ids = await director.choose({ app: p.app, brief: p.brief, given, know: p.know, index: maps.index(atlas, 40000, true), ids: atlas.screens.map((s) => s.id), signal }); ids = [...new Set([...(p.brief.outline || []).flatMap((s) => [s.page?.id, ...(s.moves || []).map((m) => m.at)]).filter((x) => x && all.some((s) => s.id === x)), ...ids])]; }
   const map = maps.view(atlas, ids, Math.max(ROOM, ids.length * 700)); await dream(p, map, all.map((s) => s.id), given, signal); say(p, 'Turning the idea into scenes'); const ask = { app: p.app, brief: p.brief, atlas, map, know: p.know, idea: p.idea, images, given, signal }; let r = await director.plan(ask);
   // The first idea is read once more the way a viewer would, and written again without what would lose them.
   if (r.scenes.length > 1) { note(p, 'Reading the storyboard as a viewer would'); r = await director.plan({ ...ask, draft: r }).catch((e) => { signal.throwIfAborted(); console.error('second draft:', e.message); return r; }); }
   p.tale = r.tale; if (r.tale.want) say(p, `The story: ${r.tale.want}`, 'know');
-  p.app.name = r.name; p.app.tagline = r.tagline; if (!p.named) p.name = r.name; p.scenes = r.scenes.map((s) => ({ id: uid(), ...s })); p.flips = []; p.script = null; say(p, `${p.scenes.length} scenes: ${p.scenes.map((s) => s.title).join(', ')}`, 'know');
+  p.app.name = r.name; p.app.tagline = r.tagline; if (!p.named) p.name = r.name; p.scenes = r.scenes.map((s) => ({ id: uid(), ...s })); p.flips = []; p.script = null; greet(p, r.question); say(p, `${p.scenes.length} scenes: ${p.scenes.map((s) => s.title).join(', ')}`, 'know');
   if (p.brief.ask) return { what: 'plan' };
 }
 
@@ -325,7 +334,7 @@ async function shoot(p, signal) {
   for (let round = 0; round < 2; round++) {
     const bad = p.scenes.filter((s) => s.stuck && !s.off); if (!bad.length) break; say(p, `${many(bad.length, 'scene')} did not work. Planning something else in ${bad.length === 1 ? 'its' : 'their'} place`, 'fix'); const atlas = atlasOf(p), ids = new Set((atlas?.screens || []).map((x) => x.id));
     const r = await director.replan({ app: p.app, brief: p.brief, map: maps.view(atlas, bad.map((s) => s.at).filter(Boolean), ROOM), know: p.know, tale: p.tale, scenes: p.scenes.filter((s) => s.take && !s.stuck), failed: bad, signal }).catch((e) => { signal.throwIfAborted(); console.error('replan:', e.message); return { scenes: [] }; }); if (!r.scenes.length) break;
-    for (const n of r.scenes) { const i = p.scenes.indexOf(bad[n.for]); if (i < 0 || p.scenes.some((s) => s.title.toLowerCase() === n.title.toLowerCase() || (n.moves.length && JSON.stringify(s.moves) === JSON.stringify(n.moves)))) continue; const { for: _, ...x } = n; p.scenes[i] = { id: uid(), ...x, at: ids.has(x.at) ? x.at : '' }; await one(p.scenes[i], p.scenes[i + 1]); }
+    for (const n of r.scenes) { const i = p.scenes.indexOf(bad[n.for]); if (i < 0 || p.scenes.some((s) => s.title.toLowerCase() === n.title.toLowerCase() || (n.moves.length && JSON.stringify(s.moves) === JSON.stringify(n.moves)))) continue; const { for: _, ...x } = n; if (atlas) x.moves = rehearse(atlas, x).moves; p.scenes[i] = { id: uid(), ...x, at: ids.has(x.at) ? x.at : '' }; await one(p.scenes[i], p.scenes[i + 1]); }
   }
   await putBack(p, signal);
   const out = p.scenes.filter((s) => !s.off && (s.stuck || !s.take)), good = p.scenes.filter((s) => s.take && !s.stuck && !s.off);
@@ -336,7 +345,7 @@ async function shoot(p, signal) {
 // second take fits between the scenes around it. Later the app would have moved on, and the film would jump back in time.
 // When the second take is no better than none, the first one stays. True when it was recorded again.
 async function inspect(p, s, next, may, signal) {
-  if (s.reviewed === s.take.id) return false; const i = p.scenes.indexOf(s), see = await sees().catch(() => false); let picture = null; if (see) try { picture = { type: 'image/jpeg', data: readFileSync(join(dirOf(p.id), 'take', s.take.id, `${s.take.frames.length - 1}.jpg`)).toString('base64') }; } catch {}
+  if (s.reviewed === s.take.id || s.exact) return false; const i = p.scenes.indexOf(s), see = await sees().catch(() => false); let picture = null; if (see) try { picture = { type: 'image/jpeg', data: readFileSync(join(dirOf(p.id), 'take', s.take.id, `${s.take.frames.length - 1}.jpg`)).toString('base64') }; } catch {}
   note(p, `Looking over ${s.title}`); const r = await director.review({ app: p.app, tale: p.tale, scene: s, before: p.scenes.slice(0, i).filter((x) => x.take && !x.stuck && !x.off), picture, signal }).catch((e) => { signal.throwIfAborted(); console.error('review:', e.message); return { good: true }; }); s.reviewed = s.take.id; if (r.good || !may) return false;
   const old = { ...s }; say(p, `${s.title}: ${r.wrong} Recording it again`, 'fix'); const cam = await alive(p, signal);
   try { await film(p, cam, s, next, signal, '', '', `A viewer found fault with the first take: ${r.wrong} Do it like this: ${r.do}`); } catch (e) { Object.assign(s, old); signal.throwIfAborted(); console.error('second take:', e.message); }
@@ -372,6 +381,8 @@ const named = (m) => `${m.do}|${m.on || m.name || m.key || m.for || ''}|${m.text
 const vain = (r) => !r.error && /^(click|double|right|press|choose)$/.test(r.do) && r.from === r.to && !r.shown.length && !r.result && !r.popup && !r.shut && !r.moved && !r.turned && !r.drawn;
 // The part of the index that matters where the app is now: this screen, where it leads, and where the scene belongs.
 const around = (p, look, scene) => { const a = atlasOf(p); return a ? maps.view(a, [maps.locate(a, look)?.id, scene.at].filter(Boolean), 7000) : ''; };
+// Where the things are that the scene still needs, and which presses lead there from this screen.
+const guideTo = (p, look, scene, rest = []) => { const a = atlasOf(p), here = a && maps.locate(a, look); return here ? directions(a, here, [...new Set(rest.map((m) => m.on).filter(Boolean))].slice(0, 3)) : ''; };
 const finds = new Map(); // project id -> what the scene that is being filmed came across
 const PUSH = ['Take another way to the same goal: the menu bar, a keyboard shortcut this program is known for, a double click, or a right click on the thing itself.', 'The buttons without words now say what they are, as far as they tell. Read the screen again from the top and name to yourself what each part is for. Then use a part you have not touched yet, by its number or by x and y.', 'Last try: show the nearest thing to the goal that does work here, from a clean screen, and finish on it.'];
 // The AI at the controls, for what the storyboard could not foresee. It is told what it has tried, can't try the same
@@ -379,7 +390,7 @@ const PUSH = ['Take another way to the same goal: the menu bar, a keyboard short
 async function improvise(p, cam, scene, { signal, map, turns = TURNS, next, rest = [], wish = '', asked = '', noted = true, quiet, count = () => 0, talk = [], tried = new Set() }) {
   const been = new Map(), spared = !quiet && spares(p, asked); let idle = 0, pushed = 0; const see = await sees('drive').catch(() => false);
   for (let turn = 0; turn < turns; turn++) {
-    const look = await cam.look(), a = await director.operate({ app: p.app || { name: p.name, what: '' }, scene, next, brief: p.brief, know: p.know, map: map ?? around(p, look, scene), look, talk, left: turns - turn, note: wish, noted, rest, picture: see ? cam.picture?.() : null, signal });
+    const look = await cam.look(), a = await director.operate({ app: p.app || { name: p.name, what: '' }, scene, next, brief: p.brief, know: p.know, map: map ?? around(p, look, scene), look, talk, left: turns - turn, note: wish, noted, rest, way: guideTo(p, look, scene, rest), picture: see ? cam.picture?.() : null, signal });
     for (const c of a.cut) { const s = cam.take?.steps.find((x) => x.n === c); if (s && !s.planned) s.keep = false; }
     if (!quiet && a.ahead.length) note(p, `Next: ${a.ahead.slice(0, 3).join(', then ')}`); const did = []; let failed = false, useful = false, seen = look;
     for (const s of a.steps) {
@@ -409,22 +420,28 @@ async function saw(p, cam, was, on, step) {
 // What filming taught about the app is written on the map, so it is not found out twice.
 function learnt(p, look, x, what) { const a = atlasOf(p); if (!a) return; const s = maps.locate(a, look); maps.lesson(a, `${x.role} "${x.name}"${s ? ` on ${s.id}` : ''} ${what}`); if (s && what === 'does nothing' && !a.dead.some((d) => d.at === s.id && d.on === maps.keyOf(x))) a.dead.push({ at: s.id, on: maps.keyOf(x) }); }
 const tried = (steps) => steps.map((k) => `${k.do} ${k.name || k.keys?.at(-1)?.[1] || ''}${k.error ? ` (${k.error})` : k.keep ? '' : ' (nothing)'}`).slice(-16).join(', ');
+// The next control is not on this screen, but the index knows where it is. The way there is taken on camera, like somebody
+// who knows the app would, and no AI has to be asked for it.
+async function lead(p, cam, m, look, count) {
+  const a = atlasOf(p), here = a && maps.locate(a, look), goal = here && m.at !== here.id && a.screens.find((s) => s.id === m.at), way = goal && useOn(goal, m.on) ? maps.route(a, here.id, goal.id) : here && wayTo(a, here, m.on)?.way; if (!way?.length || way.length > 4) return null; let l = look;
+  for (const s of presses(way)) { const x = s.on && find(l.items, s.on, 0.75); if (s.on && (!x?.ref || !maps.safe(x, false, maps.locate(a, l)))) return null; const r = await cam.step({ ...s, ref: x?.ref, name: x?.name, role: x?.role, planned: true }); r.n = count(); if (r.error || vain(r)) { r.keep = false; return null; } if (s.label) say(p, s.label, 'act'); l = await cam.look(); } return l;
+}
 // wish: what the person said about the last take. before: what went wrong the first time. advice: what the reviewer says.
 async function film(p, cam, scene, next, signal, wish = '', before = '', advice = '') {
-  say(p, scene.title, 'scene'); const id = uid(), dir = join(dirOf(p.id), 'take', id); let stuck = '', n = 0, off = false, ended, told; const count = () => ++n, moves = wish || before || advice ? [] : scene.moves || [], atlas = atlasOf(p); cam.errors = [];
+  say(p, scene.title, 'scene'); const id = uid(), dir = join(dirOf(p.id), 'take', id); let stuck = '', n = 0, off = false, ended, told; const count = () => ++n, moves = wish || ((before || advice) && !scene.exact) ? [] : scene.moves || [], atlas = atlasOf(p); cam.errors = [];
   const spared = spares(p, wish); finds.set(p.id, []); await reach(p, cam, scene); cam.begin(dir); cam.rest(true);
   try {
     let i = 0;
     for (; i < moves.length && !off; i++) {
       signal.throwIfAborted(); const m = moves[i]; let l = await cam.look(), x = null;
       // The storyboard says what to use in words. It is looked up on the screen as it is now, and given a moment to appear.
-      if (m.on) { for (let k = 0; k < 6 && !(x = find(l.items, m.on)); k++) { await cam.settle(600, 300); l = await cam.look(); } if (!x) { off = true; maps.lesson(atlas || { lessons: [] }, `${m.on} was not there in "${scene.title}"`); break; } if ((!x.ref && m.do !== 'show') || (spared && !/^(type|show)$/.test(m.do) && maps.RUIN.test(x.name))) { off = true; break; } } if (spared && /Delete$/.test(m.key || '')) continue;
+      if (m.on) { for (let k = 0; k < 6 && !(x = find(l.items, m.on)); k++) { if (k === 2) { const c = await lead(p, cam, m, l, count); if (c) { l = c; continue; } } await cam.settle(600, 300); l = await cam.look(); } if (!x) { off = true; maps.lesson(atlas || { lessons: [] }, `${m.on} was not there in "${scene.title}"`); break; } if ((!x.ref && m.do !== 'show') || (spared && !m.mine && !/^(type|show)$/.test(m.do) && maps.RUIN.test(x.name))) { off = true; break; } } if (spared && !m.mine && /Delete$/.test(m.key || '')) continue;
       // Words can't be brought up by a number. If they are in sight, the camera goes there by itself.
       if (m.do === 'show' && !x?.ref) { const r = await cam.step({ do: 'wait', seconds: 1, label: m.label, planned: true }); r.n = count(); r.do = 'show'; r.name = x?.name; r.rect = x?.rect && !x.off ? x.rect.map(Math.round) : undefined; if (!r.rect) r.keep = false; continue; }
       // A switch that already stands as it should is shown, not pressed: pressing it would do the opposite of what is said.
       if (m.to && x?.sw === m.to) { const r = await cam.step({ do: 'show', ref: x.ref, name: x.name, role: x.role, label: m.label, planned: true }); r.n = count(); if (r.error) { off = true; break; } continue; }
       const r = await cam.step({ ...m, ref: x?.ref, name: x?.name, role: x?.role, planned: true }); r.n = count(); flip(p, l, x, r);
-      if (r.error) { off = true; break; } if (vain(r)) { r.keep = false; if (x) learnt(p, l, x, 'does nothing'); if (m.do !== 'press') { off = true; i++; break; } } else if (m.label) say(p, m.label, 'act'); if (r.from !== r.to || r.popup) await saw(p, cam, l, x ? maps.keyOf(x) : m.do === 'press' ? `key "${m.key}"` : '', m);
+      if (r.error) { off = true; break; } if (vain(r)) { r.keep = false; if (x) learnt(p, l, x, 'does nothing'); if (m.do !== 'press' && !m.mine) { off = true; i++; break; } } else if (m.label) say(p, m.label, 'act'); if (r.from !== r.to || r.popup) await saw(p, cam, l, x ? maps.keyOf(x) : m.do === 'press' ? `key "${m.key}"` : '', m);
     }
     // Everything went as written when the words the scene ends on are there. Only otherwise is the AI asked to look.
     const l = await cam.look(), want = (scene.end || '').toLowerCase().trim(), all = !off && moves.length && (!want || wordsOf(l).some((w) => w.toLowerCase().includes(want) || (want.length > 12 && w.length > 5 && want.includes(w.toLowerCase()))));
@@ -570,13 +587,17 @@ export function reshoot(id, sceneId, wish, set) {
 export function revoice(id) { const p = Projects.get(id); if (job) throw Object.assign(new Error('Wait for the current film to finish.'), { status: 409 }); const stop = new AbortController(); job = { id, stop }; p.state = 'working'; p.stage = 'voice'; p.error = null; Projects.save(p); job.done = speak(p, stop.signal).then(() => check(p)).catch((e) => { if (!stop.signal.aborted) p.error = { text: e.message, code: e.code }; }).finally(() => { job = null; p.state = 'done'; p.stage = 'render'; Projects.save(p); if (!closing) next(); }); return p; }
 // The storyboard as the person wants it: reordered, reworded, with moves added or taken out. Footage and words stay
 // with the scene they belong to. A scene whose moves changed is filmed again.
+const bare = (moves = []) => moves.map(({ at: _a, lost: _l, mine: _m, ...m }) => m);
 export function board(id, list) {
   const p = Projects.get(id); if (busy() === id) throw Object.assign(new Error('Wait until this step is done.'), { status: 409 }); if (!Array.isArray(list) || !list.length) throw Object.assign(new Error('Keep at least one scene.'), { status: 400 });
   const was = p.scenes, words = new Map((p.script?.scenes || []).map((s, i) => [was[i]?.id, s])), text = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n), ids = new Set((atlasOf(p)?.screens || []).map((x) => x.id));
-  p.scenes = list.slice(0, 20).map((s) => {
-    const old = was.find((x) => x.id === s.id), next = { ...(old || { id: uid(), why: '' }), title: text(s.title, 48) || 'Scene', goal: text(s.goal, 900), at: ids.has(s.at) ? s.at : '', end: text(s.end, 120), moves: director.cleanMoves(s.moves ?? old?.moves), off: !!s.off }; if (!next.goal && !next.moves.length) next.goal = next.title;
-    if (old?.take && JSON.stringify([old.goal, old.at || '', old.moves || []]) !== JSON.stringify([next.goal, next.at, next.moves])) next.stale = true; return next;
+  p.scenes = list.slice(0, SCENES_MOST).map((s) => {
+    const old = was.find((x) => x.id === s.id), next = { ...(old || { id: uid(), why: '' }), title: text(s.title, 48) || 'Scene', goal: text(s.goal, 900), at: ids.has(s.at) ? s.at : '', end: text(s.end, 120), moves: director.cleanMoves(s.moves ?? old?.moves, true), off: !!s.off, secs: +s.secs > 0 ? Math.round(Math.min(180, Math.max(2, +s.secs))) : undefined };
+    for (const k of ['why', 'because', 'open', 'say']) if (s[k] != null) next[k] = text(s[k], 300); if (next.exact && !next.moves.some((m) => m.mine)) delete next.exact; if (!next.goal && !next.moves.length) next.goal = next.title;
+    if (old?.take && JSON.stringify([old.goal, old.at || '', bare(old.moves)]) !== JSON.stringify([next.goal, next.at, bare(next.moves)])) next.stale = true; return next;
   });
+  // Where each move happens, as far as the index knows. Nothing the person wrote is changed or added to.
+  const a = atlasOf(p); if (a) p.scenes = rehearseAll(a, p.scenes, { bridge: false }).scenes;
   if (p.scenes.every((s) => s.off)) p.scenes[0].off = false; if (p.script) p.script.scenes = p.scenes.map((s) => words.get(s.id) || { title: s.title, beats: [] }); return Projects.save(p);
 }
 // Takes a filmed step out of the cut, or puts it back.

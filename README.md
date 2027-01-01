@@ -52,7 +52,11 @@ Give it a GitHub repo, a project folder, a .zip, a web address or an **.exe**. Y
 
 **Every video makes the next one easier.** What it comes across and finds out goes into a written site map of the app. When the app has changed, "Check for changes" visits the known screens and explores only what is new or different.
 
-**Say what you want in as much detail as you like.** Write the story, line up steps, pick pages from the index, and add your own pictures and notes, also as PDF, Word or PowerPoint.
+**Say what you want in as much detail as you like.** Write the story, line up steps, pick pages from the index, and add your own pictures and notes, also as PDF, Word or PowerPoint. If you want it done to the letter, click through the pictures of the index and pick every press yourself.
+
+**See the whole film before it is recorded.** The storyboard shows every scene at once, each with its picture, its presses and its time. Drag scenes into another order, add, copy or drop them, or open one to see every press on its screen.
+
+**Talk to the director.** Say "make this shorter" or "don't cover the settings" and the storyboard changes, with every press checked against the index. When you could mean more than one thing, the director asks. One click takes a change back.
 
 <br>
 
@@ -200,6 +204,8 @@ You need Node 22.16 or newer, FFmpeg, and Edge, Chrome or Chromium. `npm run dev
 - `server/studio.mjs`: the steps from address to film. Each one saves its result, so a film can stop and go on.
 - `server/director.mjs`: everything the AI is asked, and how its answers are checked.
 - `server/atlas.mjs`: the explorer, and the index it writes for the AI: one line for each screen, and the detail only of the screens a film needs.
+- `server/rehearse.mjs`: goes through the storyboard on the index before anything is filmed, so every press is known to exist and every way there is in the plan.
+- `server/talk.mjs`: the chat with the director.
 - `server/library.mjs`: the apps, each with its index, recipes and start commands. Kept with the projects.
 - `server/recorder.mjs`: what every recording has in common. `server/camera.mjs`, `server/eyes.js`: web pages in a hidden browser.
 - `server/stage.mjs`, `desktop/helper/`: programs on a hidden Windows desktop (C#, UI Automation, PrintWindow).

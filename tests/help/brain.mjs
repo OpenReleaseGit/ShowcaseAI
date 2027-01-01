@@ -18,7 +18,8 @@ export async function brain(script, { voice = tone, port = 0 } = {}) {
     if (/^You pick the screens/.test(system)) return { screens: script.choose ? script.choose(last) : ['S1'] };
     if (/^You direct short product films. Some/.test(system)) return script.replan ? script.replan(last) : { scenes: [] };
     if (/^You explore a program/.test(system)) return script.scout ? script.scout(last) : { refs: [], keys: [] };
-    if (/^You direct short product films/.test(system)) return typeof script.plan === 'function' ? script.plan(last) : script.plan;
+    if (/^You direct short product films/.test(system)) { const first = messages.find((m) => m.role === 'user').content; return typeof script.plan === 'function' ? script.plan(first === last ? last : `${first}\n${last}`) : script.plan; }
+    if (/^You are the director of a film/.test(system)) { const first = messages.find((m) => m.role === 'user').content; return script.talk ? script.talk(first === last ? last : `${first}\n${last}`) : { do: [], say: 'It stays as it is.', ask: null }; }
     if (/^You operate an app/.test(system)) {
       const title = system.match(/Scene "(.+?)":/)[1], todo = script.scenes?.[title], i = (at[title] ??= 0); if (!todo || i >= todo.length) { at[title] = 0; return { steps: [], done: true }; }
       if (typeof todo[i] === 'function') { at[title]++; return todo[i](last); }

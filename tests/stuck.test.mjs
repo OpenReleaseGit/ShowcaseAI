@@ -2,6 +2,7 @@
 // interface, a scene that can't be filmed. The studio finds another way, and never makes a film of nothing.
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -25,6 +26,11 @@ test('a Python app without Python packages', { timeout: 280e3 }, async () => {
     let a = await s.call('/api/apps', 'POST', { source: copy('./broken/py'), index: true }); a = await s.until(a.id); assert.equal(a.app.run.install, 'python -m pip install -r requirements.txt'); await s.call(`/api/projects/${a.id}/go`, 'POST', {}); a = await s.until(a.id);
     assert.equal(a.state, 'done', `${a.error?.text} ${a.error?.tail}`); assert.ok(has(a, /Installing what is missing: python-slugify/));
   } finally { await s.close(); }
+});
+// A connection that is opened ahead of time and never speaks blocks a server that talks to one caller at a time.
+test('the hidden browser never opens a connection it does not use', { timeout: 60e3 }, async () => {
+  const mute = new Set(), web = createServer((c) => { mute.add(c); c.on('error', () => {}); c.once('data', () => { mute.delete(c); const page = '<title>One</title><h1>One</h1><button>Again</button>'; c.end(`HTTP/1.0 200 OK\r\ncontent-type: text/html\r\ncontent-length: ${page.length}\r\n\r\n${page}`); }); }); await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  const { Camera } = await import('../server/camera.mjs'), cam = await Camera.open(`http://127.0.0.1:${web.address().port}/`); try { for (let i = 0; i < 2; i++) { await cam.go('/'); await new Promise((r) => setTimeout(r, 700)); assert.equal(mute.size, 0); } } finally { await cam.close(); web.close(); }
 });
 test('an app that needs the AI to start hears what was tried, and says so when nothing helps', { timeout: 280e3 }, async () => {
   const d = copy('./broken/web'); writeFileSync(join(d, 'package.json'), '{"name":"tally","private":true}'); let n = 0; const heard = [];
@@ -60,4 +66,11 @@ test('a program in which nothing reacts makes no film', { timeout: 280e3 }, asyn
     await s.call('/api/voice', 'PUT', narrator); let p = await s.call('/api/projects', 'POST', { source: tunes(), brief: { length: 10, fps: 30, ask: false } }); p = await s.until(p.id); assert.equal(p.ask?.what, 'front', 'first it asks for a real mouse'); assert.equal(p.ask.why, 'still');
     await s.call(`/api/projects/${p.id}/go`, 'POST', { front: true }); p = await s.until(p.id); assert.equal(p.state, 'failed'); assert.match(p.error.text, /nothing in it reacted/); assert.ok(!p.film && !p.script, 'and no video is made about nothing');
   } finally { await s.close(); }
+});
+test('an interface whose back end is missing gets it, and one that has none is filmed all the same', { timeout: 280e3 }, async () => {
+  const d = mkdtempSync(join(tmpdir(), 'showcase-b-')); writeFileSync(join(d, 'index.html'), '<title>Finder</title><h1>Finder</h1><p>Look for things</p><button>Search</button><ul id="l"></ul><script>const ask=()=>fetch("/api/state").then(r=>r.json()).then(r=>{l.innerHTML=r.map(x=>"<li>"+x+"</li>").join("")}).catch(()=>{});ask();setInterval(ask,1500)</script>');
+  writeFileSync(join(d, 'server.mjs'), 'import{createServer}from"node:http";import{readFileSync}from"node:fs";createServer((q,r)=>{if(q.url==="/api/state"){r.setHeader("content-type","application/json");return r.end("[\\"Ubuntu\\"]")}r.setHeader("content-type","text/html");r.end(readFileSync("index.html"))}).listen(process.env.PORT,"127.0.0.1")');
+  const run = (good) => async () => { const heard = [], s = await studio({ ...app('Finder', { start: 'static' }), fix: (last) => { heard.push(last); return { run: { start: good ? 'node server.mjs' : 'static', port: 4314 }, why: 'Its server was not running' }; } }, { log: note }); try { let a = await s.call('/api/apps', 'POST', { source: d, index: true }); a = await s.until(a.id); await s.call(`/api/projects/${a.id}/go`, 'POST', {}); a = await s.until(a.id); assert.equal(a.state, 'done', a.error?.text); return { a, heard }; } finally { await s.close(); } };
+  const one = await run(true)(); assert.equal(one.heard.length, 1); assert.match(one.heard[0], /its own back end does not answer[\s\S]*GET \/api\/state answered with a page instead of data/); assert.equal(one.a.app.run.start, 'node server.mjs'); assert.ok(!has(one.a, /runs without its back end/));
+  const two = await run(false)(); assert.equal(two.heard.length, 2); assert.ok(has(two.a, /runs without its back end, so whatever needs it, such as a search, stays empty/));
 });

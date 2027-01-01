@@ -1,6 +1,6 @@
 // The hidden browser and the recorder. Nothing opens on the desktop: the app is drawn off screen at twice its size, so
 // there are no notifications, no other windows and no address bar, and a close-up is still sharp.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,9 +12,16 @@ export { VIEW };
 export const SCALE = 2;
 const EYES = readFileSync(fileURLToPath(new URL('./eyes.js', import.meta.url)), 'utf8');
 
+const SLOW = /^(xhr|fetch|document|script)$/;
+// How long each kind of unfinished is waited for, at most. Some apps always have something that turns.
+const PATIENCE = { load: 9000, turn: 2500, hollow: 1800, move: 2600, image: 4000, font: 2000 };
 const LINUX = ['/opt/pw-browsers/chromium', '/usr/bin/google-chrome', '/usr/bin/microsoft-edge', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
 const LOOKS = ['--force-color-profile=srgb', '--no-first-run', '--no-default-browser-check', '--disable-features=Translate,msEdgeSidebarV2', '--font-render-hinting=none'];
+// Browsers like to open a connection ahead of time and leave it silent. A small server that talks to one caller at a time,
+// such as Python's own, then waits for that one for ever, and the app never opens again.
+function plainly(profile) { const f = join(profile, 'Default', 'Preferences'); if (existsSync(f)) return; mkdirSync(join(profile, 'Default'), { recursive: true }); writeFileSync(f, JSON.stringify({ net: { network_prediction_options: 2 } })); }
 export async function openBrowser(profile, args = []) {
+  plainly(profile);
   const base = { headless: true, viewport: null, args: [...LOOKS, ...args], ignoreDefaultArgs: ['--mute-audio'], acceptDownloads: false, locale: 'en-US' };
   const own = process.env.SHOWCASE_BROWSER || (process.platform === 'linux' && LINUX.find(existsSync)), tries = own ? [{ executablePath: own }] : [{ channel: 'msedge' }, { channel: 'chrome' }];
   let why; for (const t of tries) try { return await chromium.launchPersistentContext(profile, { ...base, ...t }); } catch (e) { why = e; }
@@ -55,8 +62,11 @@ export class Camera extends Recorder {
     await this.ctx.addInitScript({ content: EYES });
   }
   async film(page) {
-    this.page = page; this.busy = new Set(); this.cdp = await this.ctx.newCDPSession(page); const slow = (r) => /^(xhr|fetch|document|script)$/.test(r.resourceType());
-    page.on('request', (r) => { if (slow(r)) this.busy.add(r); }); for (const e of ['requestfinished', 'requestfailed']) page.on(e, (r) => this.busy.delete(r));
+    this.page = page; this.busy = new Map(); this.cdp = await this.ctx.newCDPSession(page); const slow = (r) => SLOW.test(r.resourceType());
+    page.on('request', (r) => { if (slow(r)) this.busy.set(r, Date.now()); }); for (const e of ['requestfinished', 'requestfailed']) page.on(e, (r) => this.busy.delete(r));
+    // Whether anybody answers the app's own questions. An interface without its back end looks fine and stays empty.
+    this.calls = new Map(); const own = (r) => /^(xhr|fetch|eventsource)$/.test(r.resourceType()) && this.stays(r.url()), heard = (r, code, kind = '') => { if (!own(r)) return; const path = new URL(r.url()).pathname, c = this.calls.get(path) || { how: r.method(), ok: 0, bad: 0 }, named = /(^|\/)(api|rpc|trpc|graphql|v\d+)(\/|$)/i.test(path); if (named && code === 200 && /text\/html/.test(kind)) { c.bad++; c.code = 'answered with a page instead of data'; } else if (code && (code < 400 || /^(400|401|403|409|422|429)$/.test(String(code)))) c.ok++; else { c.bad++; c.code = code; } c.api = named || r.method() !== 'GET' || (/json|event-stream/.test(kind) && !/\.\w{2,5}$/.test(path)); this.calls.set(path, c); };
+    page.on('response', (r) => heard(r.request(), r.status(), r.headers()['content-type'] || '')); page.on('requestfailed', (r) => { if (!/ABORTED/.test(r.failure()?.errorText || '')) heard(r, 0); });
     page.on('pageerror', (e) => this.errors.push(String(e.message).slice(0, 200))); page.on('dialog', (d) => d.accept().catch(() => {}));
     this.cdp.on('Page.screencastFrame', (f) => { this.cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {}); this.frame(Buffer.from(f.data, 'base64'), f.metadata.timestamp * 1000 + (this.vm?.skew || 0)); });
   }
@@ -77,19 +87,40 @@ export class Camera extends Recorder {
   // pressed. An app that lives inside a program of its own has only its own window, so there this does nothing.
   async peek(urls, each) {
     if (this.guest || !urls.length) return false; const line = [...urls], one = async () => {
-      const tab = await this.ctx.newPage(); try {
+      const tab = await this.ctx.newPage(), busy = new Map(); tab.on('request', (r) => { if (SLOW.test(r.resourceType())) busy.set(r, Date.now()); }); for (const e of ['requestfinished', 'requestfailed']) tab.on(e, (r) => busy.delete(r)); try {
         await tab.route('**/*', (r) => { const q = r.request(); return q.isNavigationRequest() && !this.stays(q.url()) ? r.abort('aborted') : r.continue(); }); tab.on('dialog', (d) => d.dismiss().catch(() => {}));
         for (let u; (u = line.shift());) {
           this.signal?.throwIfAborted(); try {
             const r = await tab.goto(new URL(u.href, this.home).href, { waitUntil: 'domcontentloaded', timeout: 15e3 }); if (r && r.status() >= 400) { await each(u, null); continue; }
-            const end = Date.now() + 5000; await pause(120); while (Date.now() < end && (await tab.evaluate(() => window.__sc.quiet()).catch(() => 0)) < 350) await pause(60);
-            await each(u, await tab.evaluate(() => window.__sc.look(true)), await tab.screenshot({ type: 'jpeg', quality: 80, timeout: 5000 }).catch(() => null));
+            await pause(120); const hazy = await this.ready(tab, busy); await each(u, await tab.evaluate(() => window.__sc.look(true)), await tab.screenshot({ type: 'jpeg', quality: 80, timeout: 5000 }).catch(() => null), hazy); busy.clear();
           } catch (e) { this.signal?.throwIfAborted(); console.error('peek:', String(e.message).split('\n')[0]); }
         }
       } finally { await tab.close().catch(() => {}); }
     };
     this.side = true; try { await Promise.all(Array.from({ length: Math.min(5, line.length) }, one)); } finally { this.side = false; await this.page.bringToFront().catch(() => {}); } return true;
   }
+  // Waits until the screen has really finished: rows instead of grey bars, panels filled, dialogs in their place, pictures
+  // loaded. True when something was still loading after all that time, so that the screen is worth a second look later. What
+  // turned out to be there always is not waited for again.
+  async ready(page = this.page, busy = this.busy) {
+    const t0 = Date.now(), usual = (this.usual ||= new Set()), late = (this.lateness ||= new Map()); let was = null, r;
+    for (;;) {
+      this.signal?.throwIfAborted(); r = await page.evaluate((u) => window.__sc.rests(u), [...usual]).catch(() => null); const gone = Date.now() - t0; if (!r) { if (gone > 9000) return true; await pause(150); continue; }
+      // A screen that has stood still for a while needs no second look to be sure of it. What only glides is among the marks.
+      const alike = was ? was.length === r.pose.length && r.pose.filter((x, i) => x !== was[i]).length <= r.pose.length * 0.1 : r.quiet > 300, net = [...busy.values()].some((at) => Date.now() - at < 2500); was = r.pose;
+      if (!(r.marks.some(([k]) => gone < PATIENCE[k]) || (!alike && gone < 2200) || (net && gone < 5000) || (r.quiet < 220 && gone < 3000))) break; await pause(110);
+    }
+    // A wheel that never stops, or a surface that is meant to be empty, is part of the app.
+    let hazy = false; for (const [k, id] of r.marks) { if (k === 'load') { hazy = true; late.set(id, (late.get(id) || 0) + 1); if (late.get(id) > 1) usual.add(id); } else if (k === 'turn' || k === 'hollow') usual.add(id); } return hazy;
+  }
+  // A picture of the screen as it is now, taken for the purpose: the last frame of the recording can be a moment old. The
+  // pointer steps aside first, so that no tooltip lies over it. Over an open menu it stays, because some close without it.
+  async shot(popup) {
+    if (popup?.kind !== 'menu') { const r = popup?.rect, inside = r && this.mouse[0] > r[0] && this.mouse[0] < r[0] + r[2] && this.mouse[1] > r[1] && this.mouse[1] < r[1] + r[3]; if (inside || !r) { this.mouse = inside ? [r[0] + 4, r[1] + 4] : [this.view[0] - 3, this.view[1] * 0.5]; await this.point(...this.mouse).catch(() => {}); await pause(50); if (await this.page.evaluate(() => document.getAnimations().some((a) => a.playState === 'running') || window.__sc.quiet() < 60).catch(() => false)) await pause(170); } }
+    const b = await Promise.race([this.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86 }).then((x) => Buffer.from(x.data, 'base64')), pause(5000)]).catch(() => null); return b || this.last;
+  }
+  // The questions of the app that nobody answers, when that is all of them.
+  deaf() { const all = [...this.calls].filter(([, c]) => c.api); return all.length && all.every(([, c]) => !c.ok) ? all.slice(0, 8).map(([path, c]) => `${c.how} ${path} ${c.code || 'no answer'}`) : []; }
   // One picture of the page as it is, for an AI that can see.
   picture() { return this.last; }
   // An error page a developer's server puts over the app, in its own words.

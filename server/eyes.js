@@ -56,15 +56,24 @@
     if (el.tagName !== 'HTML' && el.tagName !== 'BODY' && getComputedStyle(el).cursor === 'pointer' && (!up(el) || getComputedStyle(up(el)).cursor !== 'pointer')) return 'button';
     return '';
   };
+  // A button that is only a picture often says elsewhere what it is: in its tooltip, or in the name of the picture.
+  const TIPS = ['title', 'data-tooltip', 'data-tip', 'data-tooltip-content', 'data-title', 'data-original-title', 'aria-description'], tipOf = (el) => { for (const a of TIPS) { const v = el.getAttribute(a); if (v) return v; } return el.querySelector?.('[title]')?.getAttribute('title') || el.querySelector?.('img[alt]')?.alt || el.querySelector?.('svg title')?.textContent || ''; };
+  const iconOf = (el) => {
+    for (const k of [el, ...(el.querySelectorAll?.('svg,i,img,use,span') || [])].slice(0, 8)) {
+      const c = `${k.getAttribute('class') || ''} ${k.getAttribute('data-icon') ? `icon-${k.getAttribute('data-icon')}` : ''} ${(k.getAttribute('href') || k.getAttribute('xlink:href') || '').replace(/^.*#/, 'icon-').replace(/^icon-(?=icon-)/, '')}`, all = [...c.matchAll(/(?:^|\s)(?:lucide|fa|bi|ti|tabler-icon|mdi|icon|ri|ph|feather|codicon|glyphicon|i)-([a-z][a-z0-9-]{1,30})/gi)].map((m) => m[1].toLowerCase()).filter((n) => !/^(solid|regular|brands?|light|thin|duotone|lg|sm|xs|md|xl|\dx|fw|icon|only|btn|button|wrap\w*|container|left|right|inner|box|size-.*)$/.test(n));
+      const src = k.tagName === 'IMG' ? /([a-z][a-z0-9_-]{2,30})\.(?:svg|png|webp|gif)/i.exec(k.getAttribute('src') || '')?.[1] : ''; if (all[0] || src) return `${(all[0] || src).replace(/[-_]+/g, ' ').replace(/ ?icon$/i, '')} icon`;
+    } return '';
+  };
   const nameOf = (el) => {
     const by = el.getAttribute('aria-labelledby')?.split(/\s+/).map((id) => document.getElementById(id)?.textContent).join(' ');
-    return squash(by || el.getAttribute('aria-label') || (el.labels?.[0]?.textContent) || el.getAttribute('placeholder') || (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) ? (el.type === 'submit' ? el.value : el.name) : el.innerText) || el.title || el.querySelector?.('img[alt]')?.alt || el.querySelector?.('svg title')?.textContent || '');
+    return squash(by || el.getAttribute('aria-label') || (el.labels?.[0]?.textContent) || el.getAttribute('placeholder') || (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) ? (el.type === 'submit' ? el.value : el.name) : /[\p{L}\p{N}]/u.test(el.innerText || '') ? el.innerText : tipOf(el) || el.innerText?.trim() || iconOf(el)) || tipOf(el));
   };
   // A switch without a name of its own is called what the row it stands in says first.
   const beside = (el) => { for (let e = up(el), i = 0; e && i < 4; e = up(e), i++) { const t = (e.innerText || '').split('\n').map((x) => x.trim()).find((x) => x.length > 2); if (t) return e.querySelectorAll('input[type=checkbox],[role=switch],[role=checkbox]').length > 1 ? '' : squash(t, 60); } return ''; };
   // Things that repeat, such as the rows of a list, are built the same way. The mark says how something is built.
   const build = (el) => { const one = (x) => (x ? `${x.tagName}.${String(x.getAttribute('class') || '').split(/\s+/).filter((c) => !/active|select|current|open|hover|focus|\d/i.test(c)).slice(0, 4).join('.')}` : ''); let s = one(el), h = 5381; for (let i = 0, n = up(el); i < 3 && n; i++, n = up(n)) s += `<${one(n)}`; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
-  const place = (el) => (el.closest('nav,[role=navigation],[role=tablist],[role=menubar],aside') ? 'nav' : el.closest('[role=dialog],dialog,[aria-modal=true]') ? 'dialog' : el.closest('[role=menu],[role=listbox]') ? 'menu' : el.closest('header,[role=banner],[role=toolbar]') ? 'top' : el.closest('footer') ? 'foot' : '');
+  // A menu at the side of a dialog belongs to that dialog, not to every page.
+  const place = (el) => (el.closest('[role=dialog],dialog,[aria-modal=true]') && el.closest('nav,[role=navigation],[role=tablist],aside') ? 'side' : el.closest('nav,[role=navigation],[role=menubar],aside') ? 'nav' : el.closest('[role=tablist]') ? 'tabs' : el.closest('[role=dialog],dialog,[aria-modal=true]') ? 'dialog' : el.closest('[role=menu],[role=listbox]') ? 'menu' : el.closest('header,[role=banner],[role=toolbar]') ? 'top' : el.closest('footer') ? 'foot' : '');
   const round = (r) => [r.x, r.y, r.w, r.h].map(Math.round);
   // What lies on top of the page: a dialog, a menu, a drawer. Its own box, not the grey sheet behind it.
   const panel = (el) => {
@@ -83,7 +92,25 @@
     for (const e of S.floats) if (e.isConnected) all.add(e); else S.floats.delete(e);
     const found = []; for (const e of all) { if (!shown(e) || !e.innerText?.trim() || e.closest('nav,aside')) continue; const p = panel(e); if (!p || !shown(p)) continue; const r = rectOf(p), size = (r.w * r.h) / (innerWidth * innerHeight); if (size < 0.006 || size > 0.8 || !inView(r) || !above(p)) continue; if (S.floats.has(e) && (r.h < 70 || r.h > innerHeight * 0.94 || r.w > innerWidth * 0.94 || (r.y + r.h > innerHeight - 30 && r.h < 160))) continue; found.push([p, r]); }
     const top = found.filter(([p]) => !found.some(([q]) => q !== p && p.contains(q))).at(-1); if (!top) return null;
-    const [p, r] = top; S.top = p; const x = Math.max(0, r.x), y = Math.max(0, r.y), head = p.querySelector('h1,h2,h3,h4,[role=heading]'); return { rect: [x, y, Math.min(innerWidth, r.x + r.w) - x, Math.min(innerHeight, r.y + r.h) - y].map(Math.round), name: squash(p.getAttribute('aria-label') || head?.innerText || '', 60), kind: p.closest('[role=menu],[role=listbox]') ? 'menu' : 'dialog' };
+    const [p, r] = top; S.top = p; const x = Math.max(0, r.x), y = Math.max(0, r.y), head = p.querySelector('h1,h2,h3,h4,[role=heading]'); return { rect: [x, y, Math.min(innerWidth, r.x + r.w) - x, Math.min(innerHeight, r.y + r.h) - y].map(Math.round), name: squash(p.getAttribute('aria-label') || head?.innerText || '', 60), kind: p.closest('[role=menu],[role=listbox]') || p.querySelector(':scope > [role=menu], :scope > [role=listbox]') || listed(p, head) ? 'menu' : 'dialog' };
+  };
+  // A small panel that is nothing but things to click is a menu, whatever it is made of.
+  const listed = (p, head) => { if (head || p.matches('[role=dialog],[role=alertdialog],dialog') || p.querySelector('input,textarea,select,[role=dialog]')) return false; const all = [...p.querySelectorAll('button,a,[role=button],li,[tabindex]')].filter((e) => shown(e) && e.innerText?.trim() && !e.querySelector('button,a,[role=button],li,[tabindex]')); if (all.length < 3) return false; const r = rectOf(p), said = all.reduce((n, e) => n + e.innerText.trim().length, 0); return r.w < innerWidth * 0.45 && said > p.innerText.trim().length * 0.7; };
+  // Things of which one is chosen and the others are not are tabs: a strip, or a list at the side, each with a page of its
+  // own behind it. Many apps make them out of plain buttons, so it is told by how they stand and by the one that differs.
+  const CHOSEN = /(^|[-_ ])(is-)?(active|selected|current|chosen)([-_ ]|$)/i, chosen = (el) => el.getAttribute('aria-selected') === 'true' || (el.hasAttribute('aria-current') && el.getAttribute('aria-current') !== 'false') || el.getAttribute('aria-pressed') === 'true' || el.dataset?.state === 'active' || el.dataset?.active === 'true' || CHOSEN.test(el.getAttribute('class') || '') || (el.tagName === 'BUTTON' && CHOSEN.test(el.parentElement?.tagName === 'LI' ? el.parentElement.getAttribute('class') || '' : ''));
+  const look1 = (el) => { const c = getComputedStyle(el); return [c.color, c.backgroundColor, c.fontWeight, c.borderBottomColor, c.borderLeftColor, c.boxShadow].join(); };
+  const strips = (items, popup) => {
+    const sets = new Map(); for (const x of items) { if (!x.ref || !x.name || x.name.length > 32 || !(x.role === 'tab' || x.role === 'button' || (x.role === 'link' && popup))) continue; const el = S.refs[x.ref - 1], box = el.closest('[role=tablist]') || (up(el)?.children.length > 1 ? up(el) : up(up(el) || el)); if (!box) continue; if (!sets.has(box)) sets.set(box, []); sets.get(box).push([x, el]); }
+    for (const all of sets.values()) {
+      const tabs = all.filter(([x]) => x.role === 'tab'), set = tabs.length ? tabs : all; if (set.length < 2 || set.length > 16) continue; let on = set.filter(([, el]) => chosen(el)), sure = tabs.length > 0;
+      if (!tabs.length) {
+        if (set.length < 3 || set.some(([x]) => /^(cancel|ok|save|apply|close|submit|yes|no|done)\b/i.test(x.name))) continue; const a = set[0][0].rect, line = (k) => set.every(([x]) => Math.abs(x.rect[k] - a[k]) < 6); if (!line(0) && !line(1)) continue;
+        if (on.length !== 1 && set.length > 3) { const by = {}; for (const e of set) (by[look1(e[1])] ||= []).push(e); const odd = Object.values(by); if (odd.length === 2 && Math.min(odd[0].length, odd[1].length) === 1) on = odd[0].length === 1 ? odd[0] : odd[1]; }
+      }
+      if (on.length !== 1 && !sure) continue; const s = set.map(([x]) => x.name.replace(/\d+/g, '#')).sort().join('|'); let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0;
+      for (const [x] of set) x.tab = h.toString(36); if (on.length === 1) { for (const [x] of set) delete x.current; on[0][0].current = true; }
+    }
   };
   // What a person sees right now, in reading order. Everything that can be used has a number.
   S.look = (deep) => {
@@ -97,9 +124,11 @@
         if (n.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD|OPTION|IFRAME)$/.test(n.tagName) || n.getAttribute('aria-hidden') === 'true') continue;
         const role = roleOf(n); let mine = inside;
         if (role && shown(n) && S.refs.length < (deep ? 700 : 220)) {
-          const r = rectOf(n), view = inView(r), name = nameOf(n), base = () => ({ ref: S.refs.length, role, name, rect: round(r), g: build(n), at: place(n), ...(n.tagName === 'A' && n.href ? { href: n.href } : {}), ...(n.type === 'submit' && n.form ? { submit: true } : {}), ...(n.type === 'password' ? { password: true } : {}) });
+          const r = rectOf(n), view = inView(r), name = nameOf(n), base = () => ({ ref: S.refs.length, role, name, rect: round(r), g: build(n), at: place(n), ...(n.tagName === 'A' && n.href ? { href: n.href } : {}), ...(n.type === 'submit' && n.form ? { submit: true } : {}), ...(n.type === 'password' ? { password: true } : {}), ...(opens(n) ? { opens: true } : {}) });
           if (!view) { if (r.y >= innerHeight - 4 && (!S.top || S.top.contains(n)) && ++below <= (deep ? 400 : 25)) { S.refs.push(n); put({ ...base(), off: true }); } mine = true; }
-          else if (reachable(n)) {
+          // What its own list has scrolled away, and a button that is off and lets every click through, are there all the same.
+          else if (!reachable(n)) { const c = clipped(n); if (c && (!S.top || S.top.contains(n)) && ++below <= (deep ? 400 : 25)) { S.refs.push(n); put({ ...base(), off: true }); mine = true; } else if (deep && n.disabled && getComputedStyle(n).pointerEvents === 'none' && (!S.top || S.top.contains(n))) { S.refs.push(n); put({ ...base(), disabled: true }); mine = true; } }
+          else {
             S.refs.push(n); mine = role !== 'draggable' || !n.querySelector('button,a,input');
             const x = base(); if (/^(textbox|combobox|searchbox|spinbutton|slider|select)$/.test(role) && 'value' in n && n.type !== 'password') x.value = squash(n.tagName === 'SELECT' ? n.selectedOptions[0]?.text : n.value, 60);
             const sw = /^(checkbox|switch|menuitemcheckbox)$/.test(role) || n.hasAttribute('aria-pressed') ? (n.checked || n.getAttribute('aria-checked') === 'true' || n.getAttribute('aria-pressed') === 'true' || n.dataset?.state === 'checked' ? 'on' : 'off') : ''; if (sw) { x.sw = sw; if (!x.name) x.name = beside(n); }
@@ -113,8 +142,33 @@
       }
     };
     if (document.body) visit(document.body, false);
-    const d = document.scrollingElement || document.documentElement;
+    strips(items, popup); const d = document.scrollingElement || document.documentElement;
     return { url: location.pathname + location.search + location.hash, title: document.title, items, popup, more: d.scrollHeight - innerHeight - d.scrollTop > 40, size: [innerWidth, innerHeight] };
+  };
+  // Says of itself that it opens a menu, a list or a part of the page.
+  const opens = (n) => { const h = n.getAttribute('aria-haspopup'); return (!!h && h !== 'false') || n.tagName === 'SUMMARY' || n.hasAttribute('popovertarget') || (n.hasAttribute('aria-expanded') && !/^(textbox|combobox|searchbox)$/.test(roleOf(n))); };
+  // In the window, but scrolled out of sight inside a list or a panel of its own.
+  const clipped = (n) => { const r = rectOf(n), x = r.x + r.w / 2, y = r.y + r.h / 2; for (let e = up(n); e && e !== document.body; e = up(e)) if (e.nodeType === 1 && e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) { const b = rectOf(e); if (y < b.y || y > b.y + b.h || x < b.x || x > b.x + b.w) return true; } return false; };
+
+  // ---------- Whether a screen has finished ----------
+  // A page is there long before what is on it: grey bars where rows will be, a turning wheel, an empty panel, a dialog that
+  // still slides in. This says what is not finished yet. usual: marks that are always there in this app and mean nothing.
+  const WHEEL = /skeleton|shimmer|spinner|placeholder-(glow|wave)|(^|[^a-z])(is-?loading|loading|loader|preloader)([^a-z]|$)/i, WAIT = /^(loading|please wait|just a moment|one moment|hang on|fetching|searching|connecting|starting|opening|preparing)\b[^.!?]{0,40}(…|\.{2,3})?$/i, TURNS = /skel|shimmer|pulse|load|placeholder|spin|rotate|wave/i;
+  S.rests = (usual = []) => {
+    const marks = [], known = new Set(usual), seen = (el) => shown(el) && inView(rectOf(el)), mark = (kind, el) => { const k = `${kind} ${build(el)}`; if (!known.has(k) && !marks.some((m) => m[1] === k)) marks.push([kind, k]); }; if (!document.body) return { marks: [['load', 'load body']], pose: [], quiet: 0 };
+    let n = 0; for (const el of document.body.querySelectorAll('[class],[aria-busy=true],[role=progressbar],progress,[data-loading=true]')) {
+      if (++n > 6000) break; const c = el.getAttribute('class') || '', bar = (el.tagName === 'PROGRESS' && !el.hasAttribute('value')) || (el.getAttribute('role') === 'progressbar' && !el.hasAttribute('aria-valuenow'));
+      if (!(bar || el.getAttribute('aria-busy') === 'true' || el.dataset?.loading === 'true' || (c.length < 400 && WHEEL.test(c)))) continue; const t = (el.innerText || '').trim(); if ((bar || t.length < 3 || WAIT.test(t) || el.getAttribute('aria-busy') === 'true') && seen(el) && !el.closest('[aria-hidden=true]:not([class*=skelet])')) mark('load', el);
+    }
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); n = 0; while (w.nextNode() && ++n < 6000) { const t = w.currentNode.data.trim(); if (t.length > 5 && t.length < 60 && WAIT.test(t) && /…|\.\.$|^(loading|please|just|one)/i.test(t)) { const p = w.currentNode.parentElement; if (p && !/^(SCRIPT|STYLE|OPTION|BUTTON|A)$/.test(p.tagName) && seen(p)) mark('load', p); } }
+    for (const a of document.getAnimations?.() || []) { const el = a.effect?.target; if (!el || el.nodeType !== 1 || a.playState !== 'running') continue; const t = a.effect.getComputedTiming(), left = t.endTime - (a.currentTime || 0); if (left < 20 || !seen(el)) continue; if (left < 3000) mark('move', el); else if (TURNS.test(a.animationName || '') && !(el.innerText || '').trim()) mark('turn', el); }
+    if ([...document.images].some((i) => !i.complete && i.loading !== 'lazy' && i.src && seen(i))) marks.push(['image', 'image']); if (document.readyState !== 'complete') marks.push(['image', 'page']); if (document.fonts?.status === 'loading') marks.push(['font', 'font']);
+    const top = S.popup(), [X, Y, W, H] = top?.rect || [0, 0, innerWidth, innerHeight], hit = []; for (const a of [0.1, 0.35, 0.6, 0.85]) for (const b of [0.2, 0.45, 0.7, 0.9]) { const el = document.elementFromPoint(X + W * a, Y + H * b); if (el) hit.push(el); }
+    for (const el of new Set(hit)) { const r = rectOf(el); if (/^(BODY|HTML|CANVAS|IFRAME|IMG|VIDEO|svg|TEXTAREA|INPUT|OBJECT|EMBED)$/.test(el.tagName) || el.childElementCount || el.textContent.trim() || r.w * r.h < (top ? 0.25 * W * H : 0.15 * innerWidth * innerHeight) || r.w * r.h > innerWidth * innerHeight * 0.98 || getComputedStyle(el).backgroundImage !== 'none' || el.shadowRoot) continue; mark('hollow', el); }
+    // Where things stand and how solid they are. The same twice in a row means that nothing slides or fades any more.
+    const pose = []; for (const el of (S.top || document.body).querySelectorAll('h1,h2,h3,button,a,input,img,p,[role=tab],[role=menuitem]')) { if (pose.length > 90) break; const r = rectOf(el); if (r.w && inView(r)) pose.push(`${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.w)}`); }
+    for (const el of hit.slice(0, 8)) { let o = 1; for (let e = el; e && e.nodeType === 1; e = up(e)) o *= +getComputedStyle(e).opacity; pose.push(`o${o.toFixed(2)}`); }
+    return { marks, pose, quiet: S.quiet() };
   };
   S.at = (ref) => { const el = S.refs[ref - 1]; if (!el || !el.isConnected) return null; return { ...rectOf(el), name: nameOf(el), role: roleOf(el), type: el.type || '', disabled: !!el.disabled }; };
   S.bring = (ref, quick) => { const el = S.refs[ref - 1]; if (!el) return; const r = rectOf(el); if (r.y < 60 || r.y + Math.min(r.h, innerHeight * 0.6) > innerHeight - 40) { if (quick) for (let e = up(el); e; e = up(e)) S.slid.add(e); } else return; el.scrollIntoView({ behavior: quick ? 'instant' : 'smooth', block: 'center' }); };
